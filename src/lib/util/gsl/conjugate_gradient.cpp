@@ -225,6 +225,21 @@ static int conjugate_rdx_iterate( void *vstate, gsl_multimin_function_fdf * fdf,
     printf ("got a=%.12e  f(a)=%.12e  step=%.12e f(step)=%.12e\n", stepa, fa, stepc, fc);
 #endif
 
+    // Accept the trial step immediately (and double it) if it already improves f.
+    // Skipped on freshDirection, when stepc is just the microscopic probe.
+    if( !freshDirection && fc < fa ) {
+        take_step( x, p, stepc, lambda, x1, dx );
+        gsl_vector_memcpy( x, x1 );
+        *f = fc;
+        state->step = stepc * 2.0;
+
+        state->g0norm = g1norm;
+        gsl_vector_memcpy( oldGradPtr, gradient );
+        state->iter = state->iter % x->size;
+
+        return GSL_SUCCESS;
+    }
+
     // Find a region (xa,fa) (xc,fc) which contains an intermediate (xb,fb) satisifying fa > fb < fc.
     bracket( my_value_at, stepa, stepc, stepb, fa, fc, fb );
 
