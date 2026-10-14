@@ -147,7 +147,10 @@ static int conjugate_rdx_iterate( void *vstate, gsl_multimin_function_fdf * fdf,
     double g0norm = state->g0norm;
     double g1norm = gsl_blas_dnrm2( gradient );
     double pg;
-        
+
+    // True on the first call and after every CG restart (state->step isn't well defined yet).
+    bool freshDirection = (state->iter == 0);
+
     // Choose a new conjugate direction for the next step
     if( state->iter++ == 0 ) {
         gsl_vector_memcpy( p, gradient );
@@ -195,7 +198,9 @@ static int conjugate_rdx_iterate( void *vstate, gsl_multimin_function_fdf * fdf,
     }
 
     double fa = *f, fb, fc;
-    double stepa = 0.0, stepb, stepc = 1E-21/lambda; //1E-21/lambda; //state->step;
+    // Reuse the stored step as the initial stepc
+    // freshDirection falls back to a microscopic probe since state->step isn't trustworthy yet.
+    double stepa = 0.0, stepb, stepc = freshDirection ? 1E-21/lambda : state->step;
 
     rdx_fdf* rdx_fdf_ptr = nullptr;
     if( fdf == fdf->params ) {      // test if it is a rdx_fdf type.
