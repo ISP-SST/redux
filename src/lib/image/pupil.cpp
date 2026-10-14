@@ -110,15 +110,19 @@ Pupil::Pupil( uint16_t pixels, double pupilRadius )
 Pupil::Pupil(Pupil&& rhs) : redux::util::Array<double>(std::move(reinterpret_cast<redux::util::Array<double>&>(rhs))),
     info( std::move(rhs.info) ), nPixels(std::move(rhs.nPixels)), radius(std::move(rhs.radius)),
     co_radius(std::move(rhs.co_radius)), area(std::move(rhs.area)), pupilSupport(std::move(rhs.pupilSupport)),
-    otfSupport(std::move(rhs.otfSupport)), pupilInOTF(std::move(rhs.pupilInOTF)) {
+    otfSupport(std::move(rhs.otfSupport)), pupilInOTF(std::move(rhs.pupilInOTF)),
+    pupilSupportSegments(std::move(rhs.pupilSupportSegments)), otfSupportSegments(std::move(rhs.otfSupportSegments)),
+    pupilInOTFSegments(std::move(rhs.pupilInOTFSegments)) {
 
 }
 
 
 Pupil::Pupil(const Pupil& rhs) : redux::util::Array<double>(reinterpret_cast<const redux::util::Array<double>&>(rhs)),
     info(rhs.info), nPixels(rhs.nPixels), radius(rhs.radius), co_radius(rhs.co_radius), area(rhs.area),
-    pupilSupport(rhs.pupilSupport), otfSupport(rhs.otfSupport), pupilInOTF(rhs.pupilInOTF)  {
-    
+    pupilSupport(rhs.pupilSupport), otfSupport(rhs.otfSupport), pupilInOTF(rhs.pupilInOTF),
+    pupilSupportSegments(rhs.pupilSupportSegments), otfSupportSegments(rhs.otfSupportSegments),
+    pupilInOTFSegments(rhs.pupilInOTFSegments)  {
+
 }
 
 
@@ -167,6 +171,7 @@ uint64_t Pupil::unpack( const char* data, bool swap_endian ) {
         count += unpack(data+count,index.first,swap_endian);
         count += unpack(data+count,index.second,swap_endian);
     }
+    updateSegments();
     return count;
 }
 
@@ -273,7 +278,45 @@ void Pupil::generateSupport(double threshold){
             otfSupport.push_back(index);
         }
     }
-    
+
+    updateSegments();
+
+}
+
+
+vector<Pupil::Segment> Pupil::compressToSegments( const vector<size_t>& flat ) {
+    vector<Segment> segments;
+    size_t i = 0;
+    while( i < flat.size() ) {
+        size_t start = flat[i];
+        size_t len = 1;
+        while( i+len < flat.size() && flat[i+len] == start+len ) ++len;
+        segments.push_back( {start, len} );
+        i += len;
+    }
+    return segments;
+}
+
+
+vector<Pupil::PairSegment> Pupil::compressToSegments( const vector<pair<size_t,size_t>>& flat ) {
+    vector<PairSegment> segments;
+    size_t i = 0;
+    while( i < flat.size() ) {
+        size_t pupilStart = flat[i].first;
+        size_t otfStart = flat[i].second;
+        size_t len = 1;
+        while( i+len < flat.size() && flat[i+len].first == pupilStart+len && flat[i+len].second == otfStart+len ) ++len;
+        segments.push_back( {pupilStart, otfStart, len} );
+        i += len;
+    }
+    return segments;
+}
+
+
+void Pupil::updateSegments( void ) {
+    pupilSupportSegments = compressToSegments( pupilSupport );
+    otfSupportSegments = compressToSegments( otfSupport );
+    pupilInOTFSegments = compressToSegments( pupilInOTF );
 }
 
 
@@ -354,6 +397,9 @@ Pupil& Pupil::operator=( const Pupil& rhs ) {
     pupilSupport = rhs.pupilSupport;
     otfSupport = rhs.otfSupport;
     pupilInOTF = rhs.pupilInOTF;
+    pupilSupportSegments = rhs.pupilSupportSegments;
+    otfSupportSegments = rhs.otfSupportSegments;
+    pupilInOTFSegments = rhs.pupilInOTFSegments;
     return *this;
 }
 

@@ -73,6 +73,15 @@ namespace redux {
             
             std::vector<size_t> pupilSupport, otfSupport;                       //!< The indices to the support of the pupil/otf (i.e. elements greater than some threshold)
             std::vector<std::pair<size_t,size_t>> pupilInOTF;                   //!< Maps the pupil-support into OTF-space (which is (2*nPixels,2*nPixels))
+
+            struct Segment { size_t start; size_t length; };
+            struct PairSegment { size_t pupilStart; size_t otfStart; size_t length; };
+            std::vector<Segment> pupilSupportSegments, otfSupportSegments;
+            std::vector<PairSegment> pupilInOTFSegments;
+            static std::vector<Segment> compressToSegments( const std::vector<size_t>& flat );
+            static std::vector<PairSegment> compressToSegments( const std::vector<std::pair<size_t,size_t>>& flat );
+            void updateSegments( void );
+
             std::mutex mtx;
 
         };
