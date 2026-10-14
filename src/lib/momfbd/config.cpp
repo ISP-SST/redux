@@ -631,7 +631,7 @@ GlobalCfg::GlobalCfg() : runFlags( 0), modeBasis(ZERNIKE), klMinMode( 2), klMaxM
     telescopeD(0), telescopeCO(0), minIterations(5), maxIterations(500), targetIterations(3),
     fillpixMethod(FPM_INVDISTWEIGHT), gradientMethod(GM_DIFF), getstepMethod(GSM_BFGS_inv),
     normType(NORM_OBJ_MAX_MEAN), apodizationSize(-1),
-    badPixelThreshold(1E-5), filterCutoff(0.9), FTOL(1E-4), EPS(1E-10), reg_alpha(0), graddiff_step(1E-2), trace(false),
+    badPixelThreshold(1E-5), filterCutoff(0.9), FTOL(1E-4), initStepOverride(-1), initTolOverride(-1), EPS(1E-10), reg_alpha(0), graddiff_step(1E-2), trace(false),
     outputFileType(FT_NONE), outputDataType(DT_I16T), sequenceNumber(0),
     observationTime(""), observationDate("N/A"), tmpDataDir("./data") {
 
@@ -756,6 +756,8 @@ void GlobalCfg::parseProperties( bpt::ptree& tree, Logger& logger, const Channel
     badPixelThreshold = getValue( tree, "BADPIXEL", defaults.badPixelThreshold );
     filterCutoff = getValue( tree, "FILTER_CUTOFF", defaults.filterCutoff );
     FTOL = getValue( tree, "FTOL", defaults.FTOL );
+    initStepOverride = getValue( tree, "INIT_STEP", defaults.initStepOverride );
+    initTolOverride = getValue( tree, "INIT_TOL", defaults.initTolOverride );
     EPS = getValue( tree, "EPS", defaults.EPS );
     reg_alpha = getValue( tree, "REG_ALPHA", defaults.reg_alpha );
     graddiff_step = getValue( tree, "GRADDIFF_STEP", defaults.graddiff_step );
@@ -864,6 +866,8 @@ void GlobalCfg::getProperties( bpt::ptree& tree, const ChannelCfg& def, bool sho
     if( showAll || badPixelThreshold != defaults.badPixelThreshold ) tree.put( "BADPIXEL", badPixelThreshold );
     if( showAll || filterCutoff != defaults.filterCutoff ) tree.put( "FILTER_CUTOFF", filterCutoff );
     if( showAll || FTOL != defaults.FTOL ) tree.put( "FTOL", FTOL );
+    if( showAll || initStepOverride != defaults.initStepOverride ) tree.put( "INIT_STEP", initStepOverride );
+    if( showAll || initTolOverride != defaults.initTolOverride ) tree.put( "INIT_TOL", initTolOverride );
     if( showAll || EPS != defaults.EPS ) tree.put( "EPS", EPS );
     if( showAll || reg_alpha != defaults.reg_alpha ) tree.put( "REG_ALPHA", reg_alpha );
     if( showAll || graddiff_step != defaults.graddiff_step ) tree.put( "GRADDIFF_STEP", graddiff_step );
@@ -886,7 +890,7 @@ void GlobalCfg::getProperties( bpt::ptree& tree, const ChannelCfg& def, bool sho
 
 uint64_t GlobalCfg::size( void ) const {
     // static sizes (PoD types)
-    uint64_t ssz = sizeof( badPixelThreshold ) + sizeof( filterCutoff ) + sizeof( EPS ) + sizeof( fillpixMethod ) + sizeof( FTOL )
+    uint64_t ssz = sizeof( badPixelThreshold ) + sizeof( filterCutoff ) + sizeof( EPS ) + sizeof( fillpixMethod ) + sizeof( FTOL ) + sizeof( initStepOverride ) + sizeof( initTolOverride )
                  + sizeof( normType ) + sizeof( apodizationSize )
                  + sizeof( getstepMethod ) + sizeof( graddiff_step ) + sizeof( gradientMethod ) + sizeof( klCutoff )
                  + sizeof( klMaxMode ) + sizeof( klMinMode ) + sizeof( maxIterations ) + sizeof( minIterations )
@@ -913,6 +917,8 @@ uint64_t GlobalCfg::pack( char* ptr ) const {
     count += pack( ptr+count, EPS );
     count += pack( ptr+count, fillpixMethod );
     count += pack( ptr+count, FTOL );
+    count += pack( ptr+count, initStepOverride );
+    count += pack( ptr+count, initTolOverride );
     count += pack( ptr+count, getstepMethod );
     count += pack( ptr+count, graddiff_step );
     count += pack( ptr+count, gradientMethod );
@@ -958,6 +964,8 @@ uint64_t GlobalCfg::unpack( const char* ptr, bool swap_endian ) {
     count += unpack( ptr+count, EPS, swap_endian );
     count += unpack( ptr+count, fillpixMethod );//b
     count += unpack( ptr+count, FTOL, swap_endian );
+    count += unpack( ptr+count, initStepOverride, swap_endian );
+    count += unpack( ptr+count, initTolOverride, swap_endian );
     count += unpack( ptr+count, getstepMethod );//b
     count += unpack( ptr+count, graddiff_step, swap_endian );
     count += unpack( ptr+count, gradientMethod );//b
@@ -1024,6 +1032,8 @@ bool GlobalCfg::operator==( const GlobalCfg& rhs ) const {
            ( badPixelThreshold == rhs.badPixelThreshold ) &&
            ( filterCutoff == rhs.filterCutoff ) &&
            ( FTOL == rhs.FTOL ) &&
+           ( initStepOverride == rhs.initStepOverride ) &&
+           ( initTolOverride == rhs.initTolOverride ) &&
            ( EPS == rhs.EPS ) &&
            ( reg_alpha == rhs.reg_alpha ) &&
            ( outputFileType == rhs.outputFileType ) &&

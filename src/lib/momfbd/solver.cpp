@@ -380,6 +380,9 @@ void Solver::run( PatchData::Ptr data ) {
             minimizerType = multimin_fdfminimizer_conjugate_rdx;
     }
 
+    if( job.initStepOverride > 0 ) init_step = job.initStepOverride;
+    if( job.initTolOverride > 0 ) init_tol = job.initTolOverride;
+
     //gradientMethod = gradientMethods[job.gradientMethod];
     gradientMethod = gradientMethods[GM_DIFF];   // FIXME: old code just uses the cfg-setting the first iteration, then switches to Vogel.
     

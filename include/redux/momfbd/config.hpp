@@ -223,6 +223,8 @@ namespace redux {
             float badPixelThreshold;
             float filterCutoff;             //!< Adjust the cutoff in the Wiener/Scharmer filtering of the restored patches (default=0.9, 1.0=diffraction limit).
             float FTOL;
+            float initStepOverride;         //!< if >0, overrides the per-getstepMethod hardcoded init_step (for tuning sweeps; default -1 = unset)
+            float initTolOverride;          //!< if >0, overrides the per-getstepMethod hardcoded init_tol (for tuning sweeps; default -1 = unset)
             float EPS;
             float reg_alpha;
             float graddiff_step;            //!< step-length when calculating numerical derivative
