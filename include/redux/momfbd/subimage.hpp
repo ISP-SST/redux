@@ -143,6 +143,7 @@ namespace redux {
             size_t rowStride,imgSize2;
             double oldRG;
             double grad_step;
+            double vogelGradScale;                      //!< Precomputed -2*pupil->area/otfSize2, used by gradientVogel()/gradientVogel2()
             const double* wfAlpha;
             
             Object& object;

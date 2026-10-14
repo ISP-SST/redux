@@ -943,6 +943,11 @@ void Channel::initPatch (ChannelData& cd) {
     }
 
     otfNormalization = 1;       // measure the normalization (because calculating it as sqrt(1.0 / object.pupil.area / otfSize2) is a bit inaccurate)
+    {
+        size_t nPix = myObject.pupilPixels*myObject.pupilPixels;
+        scaledPupil = redux::util::rdx_get_shared<double>(nPix);
+        std::copy_n( myObject.pupil->get(), nPix, scaledPupil.get() );
+    }
     if( !subImages.empty() && subImages[0] ) {
         subImages[0]->zeroPhi();
         subImages[0]->calcPFOTF();
@@ -953,6 +958,13 @@ void Channel::initPatch (ChannelData& cd) {
             otfMax = max(otfMax,abs(otfPtr[i]));
         }
         otfNormalization = 1.0/sqrt(otfMax);
+    }
+
+    {
+        size_t nPix = myObject.pupilPixels*myObject.pupilPixels;
+        const double* pupilPtr = myObject.pupil->get();
+        double* sPtr = scaledPupil.get();
+        for( size_t i=0; i<nPix; ++i ) sPtr[i] = pupilPtr[i]*otfNormalization;
     }
 
     // SubImage::calcVogelWeight()'s per-row sign/(otfSize2*otfNormalization) weight,

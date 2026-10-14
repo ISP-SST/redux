@@ -147,6 +147,7 @@ namespace redux {
             redux::util::Array<double> phi_channel;                         //!< The fixed part + tilt-corrections for this channel
             double otfNormalization;
             std::shared_ptr<double> vogelRowWeight;    //!< precomputed per-row sign/(otfSize2*otfNormalization) for SubImage::calcVogelWeight(), set in initPatch(). size = 2*pupilPixels
+            std::shared_ptr<double> scaledPupil;       //!< precomputed pupil*otfNormalization, used by SubImage::calcOTF()/calcPFOTF() instead of multiplying per-pixel. size = pupilPixels^2
             /*****************************************************/
             
             uint16_t ID;

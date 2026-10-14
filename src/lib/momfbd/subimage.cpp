@@ -101,6 +101,7 @@ void SubImage::setPatchInfo( uint32_t i, const PointI& pos, const PointF& resOff
     
     nModes = nM;
     grad_step = object.myJob.graddiff_step * object.wavelength;
+    vogelGradScale = -2.0 * object.pupil->area / otfSize2;
 
 }
 
@@ -318,9 +319,8 @@ double SubImage::gradientVogel(uint16_t modeIndex ) {
     double ret = 0;
     const double* modePtr = modes->modePointers[modeIndex];
     const double* vogPtr = vogel.get();
-    double scale = -2.0 * object.pupil->area / otfSize2;
     for( auto & ind : object.pupil->pupilSupport ) {
-        ret += scale * vogPtr[ind] * modePtr[ind];
+        ret += vogelGradScale * vogPtr[ind] * modePtr[ind];
     }
 
     return ret*object.weight;
@@ -333,7 +333,7 @@ void SubImage::gradientVogel2( double* agrad, const bool* enabledModes ) {
     if( object.weight == 0 ) return;
     
     const double* vogPtr = vogel.get();
-    double scale = -2.0 * object.pupil->area / otfSize2 * object.weight;
+    double scale = vogelGradScale * object.weight;
     for( uint16_t m=0; m<nModes; ++m ) {
         if( enabledModes[m] ) {
             const double* modePtr = modes->modePointers[m];
@@ -388,7 +388,8 @@ void SubImage::calcVogelWeight( complex_t* pq, double* ps, double* qs ) {
         tmpOtfPtr[ind] = (pq[ind]*ftPtr[ind] - ps[ind]*otfPtr[ind]) / qs[ind];
     }
 
-    FourierTransform::reorder( tmpOtfPtr, otfSize, otfSize );
+    FourierTransform::reorderInto( tmpOtfPtr, otfSize, otfSize, glPtr );
+    std::copy_n( glPtr, otfSize2, tmpOtfPtr );
     tmp->OTF.ift(glPtr);
     
     transform( glPtr, glPtr+otfSize2, hjPtr, glPtr,
@@ -398,7 +399,8 @@ void SubImage::calcVogelWeight( complex_t* pq, double* ps, double* qs ) {
 
     tmp->OTF.ft( glPtr );
 
-    FourierTransform::reorder( tmpOtfPtr, otfSize, otfSize );
+    FourierTransform::reorderInto( tmpOtfPtr, otfSize, otfSize, glPtr );
+    std::copy_n( glPtr, otfSize2, tmpOtfPtr );
 
     double* vogPtr = vogel.get();
     const double* pupilPtr = object.pupil->get();
@@ -568,13 +570,13 @@ template void SubImage::calcPhi( const float* a, double* phiPtr ) const;
 void SubImage::calcOTF(complex_t* otfPtr, const double* phiOffset, double scale) {
 
     const double* phiPtr = phi.get();
-    const double* pupilPtr = object.pupil->get();
-    
+    const double* scaledPupilPtr = channel.scaledPupil.get();
+
     for (auto & ind : object.pupil->pupilInOTF) {
 #ifdef USE_LUT
-        otfPtr[ind.second] = getPolar( pupilPtr[ind.first]*channel.otfNormalization, phiPtr[ind.first]+scale*phiOffset[ind.first]);
+        otfPtr[ind.second] = getPolar( scaledPupilPtr[ind.first], phiPtr[ind.first]+scale*phiOffset[ind.first]);
 #else
-        otfPtr[ind.second] = polar(pupilPtr[ind.first]*channel.otfNormalization, phiPtr[ind.first]+scale*phiOffset[ind.first]);
+        otfPtr[ind.second] = polar(scaledPupilPtr[ind.first], phiPtr[ind.first]+scale*phiOffset[ind.first]);
 #endif
     }
 
@@ -587,13 +589,13 @@ void SubImage::calcOTF( complex_t* otfPtr, const double* phiPtr ) const {
 
     std::fill_n( otfPtr, otfSize2, complex_t(0) );
 
-    const double* pupilPtr = object.pupil->get();
+    const double* scaledPupilPtr = channel.scaledPupil.get();
 
     for( auto& ind : object.pupil->pupilInOTF ) {
 #ifdef USE_LUT
-        otfPtr[ind.second] = getPolar( pupilPtr[ind.first]*channel.otfNormalization, phiPtr[ind.first]);
+        otfPtr[ind.second] = getPolar( scaledPupilPtr[ind.first], phiPtr[ind.first]);
 #else
-        otfPtr[ind.second] = polar(pupilPtr[ind.first]*channel.otfNormalization, phiPtr[ind.first]);
+        otfPtr[ind.second] = polar(scaledPupilPtr[ind.first], phiPtr[ind.first]);
 #endif
     }
 
