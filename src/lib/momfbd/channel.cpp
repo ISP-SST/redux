@@ -954,6 +954,16 @@ void Channel::initPatch (ChannelData& cd) {
         }
         otfNormalization = 1.0/sqrt(otfMax);
     }
+
+    // SubImage::calcVogelWeight()'s per-row sign/(otfSize2*otfNormalization) weight,
+    // precomputed once per patch instead of on every call.
+    {
+        uint32_t otfSize = 2*myObject.pupilPixels;
+        vogelRowWeight = redux::util::rdx_get_shared<double>(otfSize);
+        double nrm = 1.0/(static_cast<double>(otfSize)*otfSize*otfNormalization);
+        double* wPtr = vogelRowWeight.get();
+        for( uint32_t y=0; y<otfSize; ++y ) wPtr[y] = (y&1) ? -nrm : nrm;
+    }
 }
 
 

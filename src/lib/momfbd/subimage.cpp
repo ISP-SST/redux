@@ -363,15 +363,22 @@ void SubImage::calcVogelWeight( complex_t* pq, double* ps, double* qs ) {
     complex_t* hjPtr = tmp->C2.get();
 
     // hj[y,x] = (-1)^(ry+rx) * PF_fft[ry,rx] / (otfSize2*otfNormalization), (ry,rx)=reflect(y,x).
-    // Derived from calcPFOTFs FFT instead of redoing reorderInto(PF)+ift() here.
+    // Derived from calcPFOTFs FFT instead of redoing reorderInto(PF)+ift() here. Sign factors
+    // into a per-row constant ((-1)^ry, precomputed as channel.vogelRowWeight) times a plain
+    // alternation over x, since otfSize is always even.
     {
-        const double nrm = 1.0/(otfSize2*channel.otfNormalization);
+        const double* __restrict__ rowWeight = channel.vogelRowWeight.get();
+        const complex_t* __restrict__ fftPtr = PF_fft.get();
         for( size_t y=0; y<otfSize; ++y ) {
-            size_t ry = (otfSize-y)%otfSize;
-            for( size_t x=0; x<otfSize; ++x ) {
-                size_t rx = (otfSize-x)%otfSize;
-                double sign = ((ry+rx)&1) ? -1.0 : 1.0;
-                hjPtr[y*otfSize+x] = PF_fft.get()[ry*otfSize+rx] * (sign*nrm);
+            size_t ry = y ? (otfSize-y) : 0;
+            double rowSign = rowWeight[y];
+            const complex_t* __restrict__ srcRow = fftPtr + ry*otfSize;
+            complex_t* __restrict__ dstRow = hjPtr + y*otfSize;
+            dstRow[0] = srcRow[0]*rowSign;
+            double sign = -rowSign;
+            for( size_t x=1; x<otfSize; ++x ) {
+                dstRow[x] = srcRow[otfSize-x]*sign;
+                sign = -sign;
             }
         }
     }
