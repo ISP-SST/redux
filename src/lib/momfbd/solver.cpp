@@ -418,7 +418,8 @@ void Solver::run( PatchData::Ptr data ) {
     data->metrics.push_back(initialMetric);
     LOG << "Patch" << (string)data->index << ":  Initial metric = " << initialMetric << ende;
 
-    double gradScale = 1.0/(nTotalPixels*nTotalPixels);
+    // Must track the /nTotalImages normalization in metric()/gradient() below.
+    double gradScale = (double)nTotalImages/(nTotalPixels*nTotalPixels);
     
     string patchString = alignLeft(to_string(job.info.id) + ":" + to_string(data->id),8);
 
@@ -812,8 +813,8 @@ double Solver::metric(void) {
     
     progWatch.wait();
 
-    return sum; ///nTotalPixels;
     
+    return sum/nTotalImages;
 }
 
 
@@ -878,7 +879,7 @@ void Solver::gradient(void) {
                         im->calcVogelWeight( o->PQ.get(), o->PS.get(), o->QS.get() );
                         for ( uint16_t m=0; m<nModes; ++m ) {
                             if( eM[m] ) {
-                                gAlphaPtr[m] = o->weight*gradientMethod(*im, m );
+                                gAlphaPtr[m] = o->weight*gradientMethod(*im, m )/nTotalImages;
                             }
                         }
                         ++progWatch;
