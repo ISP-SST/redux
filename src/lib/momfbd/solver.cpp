@@ -148,7 +148,6 @@ void Solver::init( void ) {
     for( auto & object : objects ) {
         object->initProcessing( *this );
         double scale = job.reg_alpha/object->wavelength;
-        scale *= nTotalPixels;      // FIXME the other term in the metric should be normalized instead
         for( size_t i=0; i<object->nImages(); ++i ) {
             transform(object->modes->atm_rms.begin(), object->modes->atm_rms.end(), raPtr,
                [scale](const float& a) { if(a==0) return 0.0; return scale/(a*a); } );
