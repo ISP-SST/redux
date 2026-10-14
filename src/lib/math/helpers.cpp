@@ -137,20 +137,22 @@ void redux::math::brent( std::function<U(T)> func, T ax, T bx, T& x, U& fx, doub
     
     T a = std::min( ax, bx );
     T b = std::max( ax, bx );
-    
+
     T u, v, w;
     u = v = w = x;
-    
+
     U fu,fv,fw;
     fu = fv = fw = fx = func(x);
-    
+
     double d(0.0);
     double e(0.0);
-    
+
 //printf ("brent0  (%e,%e,%e) = (%e)   tol=%e\n", a, x, b, fw, tol);
     for( int iter=1; iter <= limit; ++iter ) {
         double xm = 0.5*(a+b);
-        double tol1 = tol*fabs(x) + TINY;
+        // Limit the tolerance so it can't become too small.
+        // // 1e-8 is determined by testing, not derived from a physical/mode scale.
+        double tol1 = std::max( tol*fabs(x), 1e-8 ) + TINY;
         double tol2 = 2.0*tol1;
 //printf ("   iter=%d  [%e, %e]  tol1=%e  tol2=%e  x=%e  val=%e   test=%e\n", iter, b, a, tol1, tol2, x, fx, fabs(x-xm)+0.5*(b-a) );
         if( fabs(x-xm) <= (tol2-0.5*(b-a)) ) {
