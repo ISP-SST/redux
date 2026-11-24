@@ -361,10 +361,18 @@ void Solver::run( PatchData::Ptr data ) {
             break;
         case GSM_BFGS_inv:
             LOG_DEBUG << "Using BFGS-2 solver." << ende;
-            LOG_WARN << "The BFGS-2 method has not been properly tweaked/tested yet." << ende;
+            LOG_WARN << "The BFGS-2 method does not work well on real jobs: GSL resets its internal "
+                         "Hessian approximation at every mode-stage transition (same as any "
+                         "gsl_multimin_fdfminimizer_set() call), and with only ~10 iterations per "
+                         "intermediate stage it never gets enough of them to build anything useful "
+                         "before the next reset. Don't use BFGS-2 until this is resolved!" << ende;
             minimizerType = gsl_multimin_fdfminimizer_vector_bfgs2;
-            //minimizerType = gsl_multimin_fdfminimizer_vector_bfgs;
-            //init_step = 1e-18; //1e-18;
+            // Scale the initial trial step to the real parameter magnitude, and loosen the line-search
+            // tolerance (GSL's own docs recommend ~0.1 for quasi-Newton methods, not a CG-style
+            // tight tolerance). Doesn't fix the structural Hessian-reset problem above, just
+            // avoids a different problem.
+            init_step = 1E-7;
+            init_tol = 0.1;
             break;
         case GSM_SDSC:
             LOG_DEBUG << "Using Steepest-Descent solver." << ende;
@@ -375,6 +383,8 @@ void Solver::run( PatchData::Ptr data ) {
             //minimizerType = gsl_multimin_fdfminimizer_conjugate_fr;
             //minimizerType = gsl_multimin_fdfminimizer_conjugate_pr;
             minimizerType = multimin_fdfminimizer_conjugate_rdx;        // Use our own implementation
+            // Set init_tol explicitly here.
+            init_tol = 0.1;
             break;
         default:
             LOG << "No solver specified, default is Conjugate-Gradient." << ende;
@@ -438,6 +448,13 @@ void Solver::run( PatchData::Ptr data ) {
             exitLoop = true;                // exit outer loop.
             tol = job.FTOL;
             maxIterations = job.maxIterations;
+#ifdef MASSIVE_DEBUG_
+            // Debug-only shortcut: cap the final stage's iteration count via env var so
+            // intermediate dumps can be inspected without waiting out the full FTOL/maxIterations run.
+            if( const char* capStr = getenv("RDX_DEBUG_MAX_FINAL_ITER") ) {
+                maxIterations = min<size_t>( maxIterations, atoi(capStr) );
+            }
+#endif
         } else {
             //failCount = 0;           // TODO: fix/test fail-reporting before using
         }
@@ -491,6 +508,17 @@ void Solver::run( PatchData::Ptr data ) {
                 break;
             }
             data->metrics.push_back(thisMetric);
+#ifdef MASSIVE_DEBUG_
+            // grad_alpha as left by gsl_multimin_fdfminimizer_iterate() may be stale here:
+            // GSL's own line search can accept a new x via an f-only evaluation (which still
+            // updates "alpha" through applyBeta inside my_f), deferring the df/fdf call (and
+            // hence the grad_alpha update) to the start of the *next* iterate() call. Recompute
+            // explicitly so the dumped/printed grad_alpha actually matches the alpha just printed.
+            gradient();
+            cout << "CGiter: " << (totalIterations+iter) << "  metric=" << thisMetric
+                 << printArray(alpha.get(), nParameters, "  alpha")
+                 << printArray(grad_alpha.get(), nParameters, "  grad_alpha") << endl;
+#endif
             gradNorm = gsl_blas_dnrm2(s->gradient)*gradScale;
             if( !isfinite(gradNorm) ) {
                 LOG_WARN << "Error in iteration " << (totalIterations+iter) << ". Gradient is not finite." << ende;
@@ -892,8 +920,8 @@ void Solver::gradient(void) {
     progWatch.wait();
 
 }
- 
- 
+
+
 void Solver::gradient( gsl_vector* grad ) {
     
     gradient();

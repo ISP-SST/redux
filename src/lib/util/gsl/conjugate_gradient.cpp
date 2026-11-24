@@ -149,6 +149,7 @@ static int conjugate_rdx_iterate( void *vstate, gsl_multimin_function_fdf * fdf,
     double pg;
         
     // Choose a new conjugate direction for the next step
+    bool freshDirection = (state->iter == 0);
     if( state->iter++ == 0 ) {
         gsl_vector_memcpy( p, gradient );
         pnorm = state->pnorm = g1norm;
@@ -195,7 +196,7 @@ static int conjugate_rdx_iterate( void *vstate, gsl_multimin_function_fdf * fdf,
     }
 
     double fa = *f, fb, fc;
-    double stepa = 0.0, stepb, stepc = 1E-21/lambda; //1E-21/lambda; //state->step;
+    double stepa = 0.0, stepb, stepc = freshDirection ? 1E-21/lambda : state->step;
 
     rdx_fdf* rdx_fdf_ptr = nullptr;
     if( fdf == fdf->params ) {      // test if it is a rdx_fdf type.
@@ -220,6 +221,38 @@ static int conjugate_rdx_iterate( void *vstate, gsl_multimin_function_fdf * fdf,
     printf ("got a=%.12e  f(a)=%.12e  step=%.12e f(step)=%.12e\n", stepa, fa, stepc, fc);
 #endif
 
+    // Early-exit gate: fit a quadratic model to (fa, directionalDeriv, fc) and check
+    // whether the trial step has already captured most of that model's predicted gain.
+    // Skipped on freshDirection, where stepc is just the microscopic probe and the model
+    // would be meaningless. Falls through to the full bracket+brent search otherwise.
+    {
+        double directionalDeriv = -lambda * pg;     // f'(0) along the search direction (descent)
+        bool nearOptimum = false;
+        if( !freshDirection && stepc > 0.0 ) {
+            double quadCoeff = 2.0 * (fc - fa - directionalDeriv*stepc) / (stepc*stepc);
+            if( quadCoeff > 0.0 ) {    // convex 2-point model
+                double modelMin = fa - (directionalDeriv*directionalDeriv) / (2.0*quadCoeff);
+                double achievedGain = fa - fc;
+                double remainingGain = fc - modelMin;
+                nearOptimum = ( achievedGain > 0.0 ) && ( remainingGain <= 0.1*achievedGain );
+            }
+        }
+        if( nearOptimum ) {
+            take_step( x, p, stepc, lambda, x1, dx );
+            gsl_vector_memcpy( x, x1 );
+            *f = fc;
+            state->step = stepc * 2.0;         // reward: start the next probe further out
+
+            state->g0norm = g1norm;
+            gsl_vector_memcpy( oldGradPtr, gradient );
+            state->iter = state->iter % x->size;
+#ifdef DEBUG_
+            cout << "Early-exit accept.  iter=" << state->iter << endl;
+#endif
+            return GSL_SUCCESS;
+        }
+    }
+
     // Find a region (xa,fa) (xc,fc) which contains an intermediate (xb,fb) satisifying fa > fb < fc.
     bracket( my_value_at, stepa, stepc, stepb, fa, fc, fb );
 
@@ -228,7 +261,7 @@ static int conjugate_rdx_iterate( void *vstate, gsl_multimin_function_fdf * fdf,
 #endif
 
     // Do a line minimization using Brent's method.
-    brent( my_value_at, stepa, stepc, stepb, fb, 0.1 );
+    brent( my_value_at, stepa, stepc, stepb, fb, state->tol );
 
 #ifdef DEBUG_
     printf( "got min at = %.12e f(x) = %.12e    lambda=%.12e   lambda*x=%.12e\n", stepb, fb, lambda, lambda*stepb );
