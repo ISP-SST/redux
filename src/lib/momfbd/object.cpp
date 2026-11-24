@@ -314,8 +314,7 @@ void Object::restorePatch( ObjectData& od, const vector<uint32_t>& wf ) {
             imgCount++;
         }
     }
-    avgObjFT.conj( );    // This is because we re recycling addPQ in SubImage.restore(),
-                        // which actually returns the complex conjugate of the deconvolution.
+
     avgNoiseVariance /= imgCount;
     avgShift *= 1.0/imgCount;
 

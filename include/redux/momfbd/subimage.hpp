@@ -111,9 +111,12 @@ namespace redux {
                 if( im.dimSize(0) != otfSize || im.dimSize(1) != otfSize ) {
                     throw std::logic_error("convolveImage: image size must bt otfSize x otfSize."+redux::util::printArray(im.dimensions(),"  dims") );
                 }
-                return OTF.convolve( im );
+                // OTF is stored conjugated. Generate a conjugated local copy for standard convolution.
+                redux::image::FourierTransform otfConj( OTF );
+                otfConj.conj();
+                return otfConj.convolve( im );
             }
-            
+
             template <typename T>
             redux::util::Array<T> residual( const redux::util::Array<T>& im ) const {
                 redux::util::Array<T> cim = convolveImage(im);
@@ -152,10 +155,20 @@ namespace redux {
             const redux::util::Array<double>& window;
             const redux::util::Array<double>& noiseWindow;
             
+            // Convention notes:
+            //   imgFT = FFT(data), the plain/standard forward transform, often called "D" in the literature.
+            //   OTF   = conj(FFT(PSF)), this is deliberately conjugate! Literature often has the OTF as "S" = FFT(PSF).
+            //   autocorrelate(PF) computes IFFT( |FFT(PF)|^2 ), which for a real PSF is equal to conj(FFT(PSF)), not FFT(PSF)!
+            //
+            // These conventions are chosen because it's more efficient to store the actual version that the formulas use,
+            // thus minimizing the number of conjugations needed in the inner loops.
+            //
+            // Any place that needs the standard S (OTF) directly has to make a conjugated copy before use!
+            // Never (de-)conjugate the OTF in place!!  ...since the gradient machinery depends on it always being conj(S).
             redux::util::Array<double> phi;         //!< Array containing the phase of this OTF               size = pupilsize
             std::shared_ptr<complex_t> PF;          //!< Pupil Function = pupilmask * exp(i*phi).             size = pupilsize
-            redux::image::FourierTransform OTF;     //!< Optical Transfer Function = autocorrelation of PF.   size = 2*pupilsize
-            redux::image::FourierTransform imgFT;   //!< Fourier transform of img.                            size = 2*pupilsize
+            redux::image::FourierTransform OTF;     //!< Optical Transfer Function, (conjugated!)             size = 2*pupilsize
+            redux::image::FourierTransform imgFT;   //!< Fourier transform of img = D (standard).             size = 2*pupilsize
             redux::util::Array<double> vogel;       //!< used for the Vogel-method of gradient computaion     size = pupilsize
             redux::util::ArrayStats stats;
             

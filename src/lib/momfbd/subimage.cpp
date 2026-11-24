@@ -8,6 +8,7 @@
 #include "redux/util/stringutil.hpp"
 
 #include <algorithm>
+#include <fstream>
 
 using namespace redux::file;
 using namespace redux::logging;
@@ -18,6 +19,7 @@ using namespace redux;
 using namespace std;
 
 //#define DEBUG_SIMG_
+//#define MASSIVE_DEBUG_
 
 //#define USE_LUT
 #define ALPHA_CUTOFF 0.0
@@ -198,7 +200,7 @@ void SubImage::initialize( Object& o, bool doReset ) {
         std::copy_n( imgPtr, otfSize2, c2Ptr );
     }
 
-    imgFT.ft( c2Ptr );
+    imgFT.ft( c2Ptr );   // imgFT = D = FFT(data), the standard/textbook convention.
 
     if( doReset ) {
         o.addToFT( imgFT.get() );
@@ -225,10 +227,12 @@ void SubImage::addFT(Array<double>& ftsum) const {
 
 void SubImage::addPQ (const complex_t* otf, complex_t* P, double* Q) const {
 
+    // imgFT (ftPtr) = D (standard), but OTF is stored conjugated.
+    // So ftPtr*otf = D*conj(S), which is exactly the Vogel formula P = conj(S)*D.
     const complex_t* ftPtr = imgFT.get();
     for( const size_t& ind: object.pupil->otfSupport ) {
         Q[ind] += norm(otf[ind]);                    // Q += sj.re^2 + sj.im^2 = norm(sj)
-        P[ind] += conj(ftPtr[ind]) * otf[ind];       // P += conj(ft)*sj            c.f. Vogel
+        P[ind] += ftPtr[ind] * otf[ind];             // P += conj(sj)*ft = ft*otf    c.f. Vogel
     }
 
 }
@@ -251,7 +255,10 @@ void SubImage::restore( complex_t* obj, double* obj_norm ) const {
     const complex_t* otfPtr = OTF.get();
     for( const size_t& ind: object.pupil->otfSupport ) {
         obj_norm[ind] += norm(otfPtr[ind]);
-        obj[ind] += conj(ftPtr[ind]) * (otfPtr[ind]);
+        // imgFT (ftPtr) = D (standard), but OTF is stored conjugated.
+        // So this is D*conj(S) = conj(S)*D, the textbook Wiener-numerator term,
+        // matching addPQ's formula exactly. No conjugate needed.
+        obj[ind] += ftPtr[ind] * otfPtr[ind];
     }
     
     
@@ -268,8 +275,8 @@ double SubImage::metricChange( const complex_t* newOTF ) const {
     complex_t dp, dsj;
     double dl(0.0);
     for( size_t& ind: object.pupil->otfSupport ) {
-        dsj = newOTF[ind] - oldOTF[ind];            // change in sj
-        dp = conj(ftPtr[ind]) * dsj;                // change p and q
+        dsj = newOTF[ind] - oldOTF[ind];            // change in sj (sj=OTF is stored conjugated)
+        dp = ftPtr[ind] * dsj;                      // dP = ft*dsj = D*d(conj(S)) = conj(dS)*D
         double dq = 2.0 * (oldOTF[ind].real() * dsj.real() + oldOTF[ind].imag() * dsj.imag()) + norm (dsj);
         double dn = 2.0 * (dp.real() * p[ind].real() + dp.imag() * p[ind].imag()) + norm (dp);
         dl -= (q[ind] * dn - dq * (norm (p[ind]))) / (q[ind] * (q[ind]+dq));
@@ -465,7 +472,7 @@ bool SubImage::adjustShifts( const T* alpha ) {
     if( thisShift.y ) {
         actualShift.y = shift( xyDims.y, thisShift.y );
     }
-    
+
     if( actualShift != 0 ) {
         //cout << index << "  thisShift = " << thisShift << "  actualShift = " << actualShift
         //     << "  aToS = " << modes->alphaToShift( PointD(1,1) ) << endl;
@@ -613,9 +620,14 @@ void SubImage::calcPFOTF(void) {
 
 
 void SubImage::addPSF( double* outPSF ) const {
-    
+
+    // OTF is stored as conj(S), not the standard S=FFT(PSF).
+    // Conjugate a local copy, this (the display/output path) gets the correctly-oriented PSF without
+    // disturbing the shared OTF member the gradient machinery relies on.
     complex_t* cPtr = Solver::tmp()->C.get();
-    OTF.ift( cPtr );
+    FourierTransform otfConj( OTF );
+    otfConj.conj();
+    otfConj.ift( cPtr );
 
     std::transform( outPSF, outPSF+otfSize2, cPtr, outPSF,
         []( const double& p, const complex_t& c ) {
