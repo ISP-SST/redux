@@ -422,9 +422,8 @@ void SubImage::calcVogelWeight( complex_t* pq, double* ps, double* qs ) {
     FourierTransform::reorder( tmpOtfPtr, otfSize, otfSize );
 
     double* vogPtr = vogel.get();
-    const double* pupilPtr = object.pupil->get();
     for( auto & ind : object.pupil->pupilInOTF ) {
-        vogPtr[ind.first] = imag(conj(pfPtr[ind.first])*tmpOtfPtr[ind.second])*pupilPtr[ind.first];
+        vogPtr[ind.first] = imag(conj(pfPtr[ind.first])*tmpOtfPtr[ind.second]);
     }
 
 }
