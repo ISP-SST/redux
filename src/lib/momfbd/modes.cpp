@@ -4,6 +4,7 @@
 #include "redux/momfbd/util.hpp"
 
 #include "redux/file/fileio.hpp"
+#include "redux/image/fouriertransform.hpp"
 #include "redux/image/utils.hpp"
 #include "redux/image/zernike.hpp"
 #include "redux/math/helpers.hpp"
@@ -11,7 +12,6 @@
 #include "redux/translators.hpp"
 
 #include <cmath>
-#include <iostream>
 #include <numeric>
 
 #include <boost/filesystem.hpp>
@@ -461,13 +461,85 @@ void ModeSet::getNorms( const redux::image::Pupil& pup ) {
     }
 }
 
-void ModeSet::measureJacobian( const redux::image::Pupil& pup, double scale ) {
-    
+namespace {
+
+    // Build the diffraction PSF from phase = sign*delta*modePtr, using the same FFT convention
+    // as SubImage::calcOTF's autocorrelate() path (PSF=|FT(PF)|^2).
+    void computePSF( const double* modePtr, const redux::image::Pupil& pup, double delta, double sign, vector<double>& psfOut ) {
+        size_t otfSize = 2*pup.nPixels;
+        size_t otfSize2 = otfSize*otfSize;
+        const double* pupPtr = pup.get();
+        vector<redux::complex_t> PF( otfSize2, redux::complex_t(0) );
+        for( const auto& ind: pup.pupilInOTF ) {
+            PF[ind.second] = polar( pupPtr[ind.first], sign*delta*modePtr[ind.first] );
+        }
+        redux::image::FourierTransform ft( otfSize, otfSize, redux::image::FULLCOMPLEX );
+        vector<redux::complex_t> ftOut( otfSize2 );
+        ft.ft( PF.data(), ftOut.data(), redux::image::FULLCOMPLEX );
+        psfOut.resize( otfSize2 );
+        for( size_t i=0; i<otfSize2; ++i ) psfOut[i] = norm( ftOut[i] );
+        redux::image::FourierTransform::reorder( psfOut.data(), otfSize, otfSize );
+    }
+
+    redux::util::PointD centroidOf( const double* img, size_t size ) {
+        double sum(0), cx(0), cy(0);
+        for( size_t y=0; y<size; ++y ) {
+            for( size_t x=0; x<size; ++x ) {
+                double v = img[y*size+x];
+                sum += v;
+                cx += v*x;
+                cy += v*y;
+            }
+        }
+        double half = (size-1)*0.5;
+        return redux::util::PointD( cy/sum-half, cx/sum-half );   // ctor is (y,x)
+    }
+
+    // Empirically measure the subimage shift per unit alpha on the given mode,
+    // by building the real PSF at +-delta and measuring the centroid of the result.
+    // Assuming a hardcoded relationship between a phase-plane's slope and image shift
+    // direction/magnitude has been fouond to be off by a factor ~2.
+    redux::util::PointD measurePSFShift( const double* modePtr, const redux::image::Pupil& pup, double delta,
+                                          uint16_t patchSize=0, const redux::util::Array<double>* window=nullptr ) {
+
+        size_t otfSize = 2*pup.nPixels;
+        vector<double> psfP, psfM;
+        computePSF( modePtr, pup, delta,  1.0, psfP );
+        computePSF( modePtr, pup, delta, -1.0, psfM );
+
+        if( patchSize > 0 && patchSize < otfSize ) {
+            vector<double> cropP( (size_t)patchSize*patchSize ), cropM( (size_t)patchSize*patchSize );
+            size_t off = (otfSize-patchSize)/2;
+            const double* winPtr = window ? window->get() : nullptr;
+            for( size_t y=0; y<patchSize; ++y ) {
+                for( size_t x=0; x<patchSize; ++x ) {
+                    size_t srcIdx = (y+off)*otfSize + (x+off);
+                    double w = winPtr ? winPtr[y*patchSize+x] : 1.0;
+                    cropP[y*patchSize+x] = psfP[srcIdx]*w;
+                    cropM[y*patchSize+x] = psfM[srcIdx]*w;
+                }
+            }
+            redux::util::PointD cp = centroidOf( cropP.data(), patchSize );
+            redux::util::PointD cm = centroidOf( cropM.data(), patchSize );
+            return (cp - cm) * (1.0/(2.0*delta));
+        }
+
+        redux::util::PointD cp = centroidOf( psfP.data(), otfSize );
+        redux::util::PointD cm = centroidOf( psfM.data(), otfSize );
+        return (cp - cm) * (1.0/(2.0*delta));
+
+    }
+
+}
+
+
+void ModeSet::measureJacobian( const redux::image::Pupil& pup, uint16_t patchSize, const redux::util::Array<double>* window ) {
+
     if( tiltMode.min() < 0 ) {
-        
+
         fill_n( &J_T_xy[0][0], 4, 0.0 );
         fill_n( &J_xy_T[0][0], 4, 0.0 );
-    
+
         size_t ySize = dimSize(1);
         size_t xSize = dimSize(2);
         vector<double> coeffs( 4, 0.0 );
@@ -487,8 +559,20 @@ void ModeSet::measureJacobian( const redux::image::Pupil& pup, double scale ) {
             auto coeffs = m.first;
             chisq[cnt] = coeffs[0];
             if( cnt == 2 )  break;
-            J_T_xy[0][cnt] = scale*coeffs[2];    // x-coefficient from fitting plane
-            J_T_xy[1][cnt] = scale*coeffs[1];    // y-coefficient from fitting plane
+
+            // Directly measure the actual PSF-shift produced by this candidate, rather
+            // than relying on the geometric plane-fit slope. Delta is
+            // chosen as a small fraction of the mode's own peak excursion, to stay in
+            // the linear regime.
+            const double* candPtr = modePointers[m.second];
+            double peak(0);
+            size_t nPix = (size_t)pup.nPixels*pup.nPixels;
+            for( size_t i=0; i<nPix; ++i ) if( pupPtr[i] > 0 ) peak = std::max( peak, fabs(candPtr[i]) );
+            double delta = (peak>0) ? (0.1/peak) : 1.0;
+            redux::util::PointD resp = measurePSFShift( candPtr, pup, delta, patchSize, window );
+            J_T_xy[0][cnt] = resp.x;
+            J_T_xy[1][cnt] = resp.y;
+
             switch( cnt++ ) {
                 case 0: tiltMode.x = m.second; break;   // We assume the first tilt is X, we swap below if the assumption is wrong.
                 case 1: tiltMode.y = m.second; break;
@@ -504,10 +588,8 @@ void ModeSet::measureJacobian( const redux::image::Pupil& pup, double scale ) {
                 std::swap( J_T_xy[1][0], J_T_xy[1][1] );
             }
         }
-        invert_2x2( J_T_xy[0], J_xy_T[0] ); 
+        invert_2x2( J_T_xy[0], J_xy_T[0] );
     }
-    
-    // shiftToAlpha.x = 2 * M_PI / (mx-mn); // * norms[i];     // A shift of 1 pixel corresponds to an introduced phase-shift across the pupil of 1 period.
 
 }
 

@@ -451,12 +451,13 @@ bool SubImage::adjustShifts( const T* alpha ) {
     std::swap( xyDims.x, xyDims.y );
 #endif
     const PointI& tm = modes->tiltMode;
-    const PointD thisAlpha = PointD( alpha[tm.y], alpha[tm.x] );
+    const PointD rawAlpha( alpha[tm.y], alpha[tm.x] );
     // Note: currentTiltOffset should not be added here. That would apply the total
     // shifts to the shifted subimage.
-    const PointI thisShift = -modes->alphaToShift( thisAlpha ).round();
+    const PointD thisAlpha = rawAlpha;
 
-    
+    const PointI thisShift = modes->alphaToShift( thisAlpha ).round();
+
     PointI actualShift;
     if( thisShift.x ) {
         actualShift.x = shift( xyDims.x, thisShift.x );

@@ -122,7 +122,7 @@ namespace redux {
             void getNorms(const redux::image::Pupil&);         //!< Calculate the normalization factors so that sum(|mode*pupil|) = pupilArea
             void getNorms( void ) { getNorms( redux::image::Pupil::fetch( info.nPupilPixels, info.pupilRadius ) ); };
             
-            void measureJacobian( const redux::image::Pupil&, double scale=1.0 );
+            void measureJacobian( const redux::image::Pupil&, uint16_t patchSize=0, const redux::util::Array<double>* window=nullptr );
             template <typename T> redux::util::PointType<T> alphaToShift( redux::util::PointType<T> alpha ) {
                 return redux::util::PointType<T>( alpha.x * J_T_xy[1][0] + alpha.y * J_T_xy[1][1],
                                                   alpha.x * J_T_xy[0][0] + alpha.y * J_T_xy[0][1] );

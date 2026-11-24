@@ -259,7 +259,7 @@ void Object::initProcessing( Solver& ws ){
         }
     
         modes->tiltMode = -1;   // FIXME: Why do we need to force a recalc? Jacobian should be sent from master.
-        modes->measureJacobian( *pupil, wavelength*(0.5*frequencyCutoff)/util::pix2cf( arcSecsPerPixel, myJob.telescopeD ) );
+        modes->measureJacobian( *pupil, patchSize, &ws.window );
 
     } else {
         LOG_ERR << "Object patchSize is 0 !!!" << ende;
@@ -873,7 +873,7 @@ void Object::initObject( void ){
         doPrint = true;
     }
     
-    modes->measureJacobian( *pupil, (0.5*frequencyCutoff)/util::pix2cf( arcSecsPerPixel, myJob.telescopeD ) );
+    modes->measureJacobian( *pupil );
     
     if( doPrint ) {
         LOG_DETAIL << "Alpha-to-Shift: " << modes->alphaToShift( PointF(1,1) )
