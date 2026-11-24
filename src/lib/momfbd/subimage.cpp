@@ -323,7 +323,10 @@ double SubImage::gradientVogel(uint16_t modeIndex ) {
     double ret = 0;
     const double* modePtr = modes->modePointers[modeIndex];
     const double* vogPtr = vogel.get();
-    double scale = -2.0 * object.pupil->area / otfSize2;
+    // Two factors of 2 multiply here: the standard Wirtinger real-chain-rule
+    // factor (real L, complex OTF), and a second one from OTF=autocorrelate(PF)
+    // being quadratic in PF (product rule gives two additive terms).
+    double scale = -4.0;
     for( auto & ind : object.pupil->pupilSupport ) {
         ret += scale * vogPtr[ind] * modePtr[ind];
     }
