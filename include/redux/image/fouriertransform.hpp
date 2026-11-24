@@ -109,8 +109,8 @@ namespace redux {
                 }
             }
             template <typename T, typename U>
-            static void reorderInto( const T* __restrict__ inSmall, size_t inSizeY, size_t inSizeX,
-                                           U* __restrict__ outBig, size_t outSizeY=0, size_t outSizeX=0,
+            static void reorderInto( const T* inSmall, size_t inSizeY, size_t inSizeX,
+                                           U* outBig, size_t outSizeY=0, size_t outSizeX=0,
                                            bool center=false ) {
 
                 if( !inSmall || !outBig ) {

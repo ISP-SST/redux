@@ -117,7 +117,7 @@ namespace redux {
             void uIdle( void );
             void urgentHandler( const boost::system::error_code& error, size_t transferred );
             void idle( void );
-            void onActivity( const boost::system::error_code& error, size_t transferred );
+            void onActivity( const boost::system::error_code& error );
             void setSwapEndian(bool se) { swapEndian_ = se; };
             bool getSwapEndian(void) { return swapEndian_; };
             

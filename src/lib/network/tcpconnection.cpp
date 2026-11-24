@@ -280,14 +280,14 @@ void TcpConnection::idle( void ) {
 
     if( mySocket.is_open() ) {
         lock.unlock();
-        mySocket.async_read_some( ba::null_buffers(),
-                                  boost::bind( &TcpConnection::onActivity, this, ba::placeholders::error, ba::placeholders::bytes_transferred ) );
+        mySocket.async_wait( tcp::socket::wait_read,
+                                  boost::bind( &TcpConnection::onActivity, this, ba::placeholders::error ) );
 
     }
-    
+
 }
 
-void TcpConnection::onActivity( const boost::system::error_code& ec, size_t transferred ) {
+void TcpConnection::onActivity( const boost::system::error_code& ec ) {
     
     boost::system::error_code error = ec;
     

@@ -1457,7 +1457,13 @@ void Daemon::interactiveCB( TcpConnection::Ptr conn ) {
                     }
                 } else if(cmdStr == "segfault") {
                     boost::asio::post(ioContext,  [](){ std::this_thread::sleep_for (std::chrono::seconds(1));  // delay for reply to be sent back
-                                          *(int*)(8) = 0; } );
+                                          // Deliberate invalid write to crash the daemon on command.
+                                          // Admin tool to trigger segfault, not a real bug, so suppress compiler warning.
+                                          #pragma GCC diagnostic push
+                                          #pragma GCC diagnostic ignored "-Warray-bounds"
+                                          *(int*)(8) = 0;
+                                          #pragma GCC diagnostic pop
+                                          } );
                 } else if( cmdStr == "iothreads" ) {
                     string argStr = popword(line);
                     if( !argStr.empty() ) {
