@@ -370,10 +370,27 @@ void SubImage::calcVogelWeight( complex_t* pq, double* ps, double* qs ) {
     tmp->OTF.zero();
     FourierTransform::reorderInto( pfPtr, pupilSize, pupilSize, tmpOtfPtr, otfSize, otfSize );
 
-    tmp->OTF.ift(hjPtr);       // normalize by otfSize2 below
+    tmp->OTF.ift(hjPtr);
+    // ift(embedded PF) gives the reflected, 1/otfSize2 scaled, version of what's
+    // needed here: h_k must be the forward-transform-convention field (matching S_k=
+    // conj(otfPtr)'s convention, S_k=FFT(PSF), standard/forward), but ift(X)[n] =
+    // FFT(X)[-n]/otfSize2. Undo both: reflect back and rescale.
+    {
+        complex_t* tmpBuf = glPtr;    // glPtr not yet used at this point in the function
+        std::copy_n( hjPtr, otfSize2, tmpBuf );
+        for( size_t y=0; y<otfSize; ++y ) {
+            size_t ry = (otfSize-y)%otfSize;
+            for( size_t x=0; x<otfSize; ++x ) {
+                size_t rx = (otfSize-x)%otfSize;
+                hjPtr[y*otfSize+x] = tmpBuf[ry*otfSize+rx] * double(otfSize2);
+            }
+        }
+    }
     tmp->OTF.zero();
     for( const size_t& ind: object.pupil->otfSupport ) {
-        tmpOtfPtr[ind] = (pq[ind]*ftPtr[ind] - ps[ind]*otfPtr[ind]) / qs[ind];
+        // V_k = (conj(PQ)*D_k - PS*S_k)/QS  (Vogel/Chan/Plemmons 1998, eq.25, mapped onto
+        // redux's P=Sum(conj(S)*D).
+        tmpOtfPtr[ind] = (conj(pq[ind])*ftPtr[ind] - ps[ind]*conj(otfPtr[ind])) / qs[ind];
     }
 
     FourierTransform::reorder( tmpOtfPtr, otfSize, otfSize );
@@ -385,6 +402,19 @@ void SubImage::calcVogelWeight( complex_t* pq, double* ps, double* qs ) {
               });
 
     tmp->OTF.ft( glPtr );
+    // this step must produce the INVERSE transform of glPtr, not the forward one, to be
+    // consistent with the standard (forward-FFT) S_k convention through the derivative chain.
+    {
+        complex_t* tmpBuf = hjPtr;    // hjPtr's own content no longer needed after the multiply above
+        std::copy_n( tmpOtfPtr, otfSize2, tmpBuf );
+        for( size_t y=0; y<otfSize; ++y ) {
+            size_t ry = (otfSize-y)%otfSize;
+            for( size_t x=0; x<otfSize; ++x ) {
+                size_t rx = (otfSize-x)%otfSize;
+                tmpOtfPtr[y*otfSize+x] = tmpBuf[ry*otfSize+rx] / double(otfSize2);
+            }
+        }
+    }
 
     FourierTransform::reorder( tmpOtfPtr, otfSize, otfSize );
 
