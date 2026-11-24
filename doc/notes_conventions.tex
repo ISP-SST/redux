@@ -1,0 +1,234 @@
+\chapter{Conventions}
+\label{ch:conventions}
+
+\section{Fourier transform}
+\label{conv:fft-convention}
+\texttt{FourierTransform::ft()} is the forward, un-normalized DFT.
+\texttt{ift()} is the inverse DFT, normalized by $1/N$. For a field $X$ of
+$N=\texttt{otfSize2}$ samples:
+\begin{equation}
+  \texttt{ft}(X)[k] = \sum_n X[n]\, e^{-2\pi i\, nk/N}, \qquad
+  \texttt{ift}(X)[n] = \frac{1}{N}\sum_k X[k]\, e^{+2\pi i\, nk/N} .
+\end{equation}
+Identity, used repeatedly below:
+\begin{equation}
+  \texttt{ift}(X)[n] = \frac{1}{N}\,\texttt{ft}(X)[-n]
+  \label{eq:ift-is-reflected-ft}
+\end{equation}
+i.e.\ \texttt{ift} of a field equals the point-reflection ($n\to -n \equiv N-n
+\bmod N$ in each dimension) of \texttt{ft} of the same field, scaled by $1/N$.
+
+Double-forward-transform identity, also used below:
+\begin{equation}
+  \texttt{ft}(\texttt{ft}(f))[n] = N\,f[-n] .
+  \label{eq:double-ft}
+\end{equation}
+
+\section{\texttt{FourierTransform}'s \texttt{ft()}/\texttt{ift()} are stateful}
+\label{conv:fouriertransform-statefulness}
+The one-argument convenience calls \texttt{obj.ft(in)} / \texttt{obj.ift(out)}
+are not stateless. Each \texttt{FourierTransform} instance carries
+\texttt{currentFlags} (set at construction: \texttt{REORDER\_FT},
+\texttt{FULLCOMPLEX}, \ldots) plus two runtime booleans, \texttt{centered} and
+\texttt{normalized}, tracking whether the buffer's current contents are
+already reordered/normalized. The convenience \texttt{ift()} does:
+\begin{quote}
+\texttt{flags |= currentFlags;\\
+if( centered ) flags |= REORDER\_FT;\\
+if( normalized ) flags \&= \textasciitilde{}NORMALIZE\_FT; else flags |= NORMALIZE\_FT;}
+\end{quote}
+i.e.\ it always applies \texttt{NORMALIZE\_FT} (the $1/N$ of
+\cref{eq:ift-is-reflected-ft}) unless the buffer is already marked
+normalized. The effective behavior of a given \texttt{.ift(...)} call depends
+on how that specific object was constructed and what was last done to it, not
+only on the call site.
+
+\section{\texttt{imgFT} and \texttt{OTF}}
+\label{conv:imgft-standard}
+\texttt{SubImage::imgFT} is the plain forward FFT of the (padded) observed
+data, no conjugate:
+\begin{equation}
+  \texttt{imgFT} = D_k \equiv \mathrm{FFT}(\text{data}_k) .
+\end{equation}
+\texttt{SubImage::OTF} is stored as the conjugate of the textbook OTF $S_k$:
+\begin{equation}
+  \texttt{OTF} = \overline{S_k}, \qquad S_k \equiv \mathrm{FFT}(\mathrm{PSF}_k) .
+  \label{eq:otf-is-conj-s}
+\end{equation}
+This asymmetry (data un-conjugated, OTF conjugated) is what lets
+\texttt{addPQ} (\cref{conv:addpq-p-convention}) compute
+$P=\sum_k\overline{S_k}D_k$ as the plain product \texttt{ftPtr[ind]*otf[ind]},
+with no conjugate call in that loop. Every other piece of code that reads
+\texttt{OTF} must remember it is pre-conjugated.
+
+\section{\texttt{P}/\texttt{Q} accumulation (\texttt{addPQ})}
+\label{conv:addpq-p-convention}
+\begin{align}
+  Q &\mathrel{+}= |S_k|^2 = \texttt{norm(otf[ind])}, \\
+  P &\mathrel{+}= \overline{S_k}\,D_k = \texttt{ftPtr[ind] * otf[ind]}
+  \label{eq:p-accum}
+\end{align}
+(\texttt{otf} already equals $\overline{S_k}$ per \cref{eq:otf-is-conj-s}, so
+no extra conjugate is needed). \texttt{SubImage::restore} and
+\texttt{SubImage::metricChange} reuse this same $P$ convention.
+
+\section{Alpha units: modes are pre-divided by wavelength}
+\label{conv:alpha-wavelength-units}
+Mode basis functions are generated dimensionless (Zernike/KL, unit pupil),
+then rescaled once:
+\begin{equation}
+  \texttt{mode\_scale} = \frac{1}{\lambda}, \qquad \lambda=\texttt{wavelength (m)} .
+\end{equation}
+The wavefront is $\phi=\sum_k\alpha_k\,\mathrm{mode}_k$, with
+$\mathrm{mode}_k$ carrying the $1/\lambda$ factor, so each fitted coefficient
+$\alpha_k$ has units of length (OPD), not radians, not a dimensionless
+Zernike coefficient. \texttt{grad\_step*wavelength} (used when perturbing
+$\alpha$ for the finite-difference gradient) converts the dimensionless cfg
+fraction \texttt{graddiff\_step} into $\alpha$'s length units.
+
+\section{Shift rounding (\texttt{adjustShifts})}
+\label{conv:adjustshifts-round}
+\begin{equation}
+  \texttt{thisShift} = \mathrm{round}\bigl(\texttt{modes->alphaToShift(thisAlpha)}\bigr)
+\end{equation}
+Nearest-integer rounding, not truncation/floor, not ceiling. Empirically
+confirmed (naive integer-crop reconstruction of a sub-image, 100-frame
+synthetic test, \texttt{groupshift3\_ho}): residual std $16.2$ for
+\texttt{round()}, $28.3$ for \texttt{floor()}, $31.6$ for \texttt{ceil()}. The
+remainder $\alpha-\mathrm{shiftToAlpha}(\texttt{thisShift})$ is left to the
+PSF (sub-pixel part of the tilt mode), not to further cropping.
+
+\section{\texttt{ft()}/\texttt{ift()} call-site inventory (momfbd solver)}
+\label{conv:ft-call-site-audit}
+Every call to \texttt{FourierTransform::ft()}/\texttt{::ift()} in
+\texttt{lib/momfbd/}, and its status:
+\begin{description}
+\item[\texttt{SubImage::calcVogelWeight} ($h_k$).] Was point-reflected
+  (wrong). Fixed. See \cref{conv:vogel-hk-reflection}.
+\item[\texttt{SubImage::alignAgainst}.] Cross-correlation:
+  $\overline{D_a}D_b$ (both operands the standard $D_k$,
+  \cref{conv:imgft-standard}), then \texttt{ift()}. Standard phase-correlation
+  formula, no conjugate subtlety (both operands already in the same,
+  un-conjugated domain).
+\item[\texttt{SubImage::addPSF}/\texttt{getPSF}.] Converts
+  \texttt{OTF}$=\overline{S}$ to a real-space PSF. Conjugates a local copy
+  first (\texttt{otfConj.conj()}, giving $S$), \emph{then} calls
+  \texttt{ift()} --- avoids the point-reflection that a plain
+  \texttt{ift(OTF)} would produce. Verified:
+  $\mathrm{ift}(S)[n]=\frac1N\mathrm{ft}(S)[-n]=\frac1N\mathrm{ft}(\mathrm{ft}(\mathrm{PSF}))[-n]
+  \overset{\cref{eq:double-ft}}{=}\mathrm{PSF}[n]$. Standard.
+\item[\texttt{Object}'s restored-image output.] \texttt{avgObjFT} accumulates
+  $P=\sum\overline{S}D$ via \texttt{SubImage::restore}
+  (\cref{conv:addpq-p-convention}), divides by the accumulated $Q$
+  (\texttt{safeDivide}) to form $\hat O=P/Q$, then \texttt{ift()} to real
+  space. $\hat O$ never nests a transform or a conjugate, so the final
+  \texttt{ift()} is a plain, standard inverse transform. Standard.
+\item[\texttt{computePSF} (mode-Jacobian calibration helper, in
+  \texttt{ModeSet::measureJacobian}).] $\mathrm{PSF}=|\texttt{ft}(\mathrm{PF})|^2$,
+  reorder. Same convention as \texttt{SubImage::calcOTF}. Standard. (The
+  Jacobian's own overall-scale mismatch against the empirical calibration is
+  unrelated to transform direction --- still open.)
+\end{description}
+
+\section{\texttt{calcVogelWeight}: $h_k$ orientation}
+\label{conv:vogel-hk-reflection}
+
+\paragraph{Formula.}
+\begin{equation}
+  V_k = \frac{\overline{P}\,D_k - S_k\,|P|^2/Q}{Q}, \qquad
+  \texttt{tmpOtfPtr[ind] = (conj(pq[ind])*ftPtr[ind] - ps[ind]*conj(otfPtr[ind])) / qs[ind]}
+  \label{eq:vogel-vk}
+\end{equation}
+(\texttt{ftPtr}$=D_k$, \texttt{otfPtr}$=\overline{S_k}$ so
+\texttt{conj(otfPtr[ind])}$=S_k$). Verified bit-exact against a from-scratch
+NumPy re-implementation.
+
+\paragraph{$h_k$.} Built from the embedded pupil function. Must use the
+\emph{forward} transform (\texttt{ft()}), matching $S_k$'s forward-transform
+orientation (\cref{eq:otf-is-conj-s}). Using \texttt{ift()} instead (the
+pre-fix code) gives, by \cref{eq:ift-is-reflected-ft}, the point-reflection of
+$h_k$ scaled by $1/N$ --- wrong orientation, same magnitude
+($|h_k|^2$ matches the standard PSF to $10^{-15}$, which is why
+magnitude-only checks never caught it).
+
+\paragraph{Companion step.} Later in the same function, the product
+\texttt{hjPtr*glPtr.real()} must be inverse-transformed to stay consistent
+with the same convention through the rest of the gradient chain.
+
+\paragraph{Fix.} Two changes, both required:
+\begin{enumerate}
+  \item Reflect $h_k$ back after \texttt{ift()}: index map
+    $(y,x)\mapsto((\texttt{otfSize}-y)\bmod\texttt{otfSize},(\texttt{otfSize}-x)\bmod\texttt{otfSize})$,
+    rescale by \texttt{otfSize2} (undoes both the reflection and the $1/N$ of
+    \cref{eq:ift-is-reflected-ft}). Done via an explicit index loop, not
+    \texttt{FourierTransform}'s own \texttt{ft()}/\texttt{ift()}, because
+    those carry state-flag side effects unsafe for this in-place reuse
+    (\cref{conv:fouriertransform-statefulness}).
+  \item Flip the companion transform: run the existing forward \texttt{ft()}
+    call, then apply the same reflect+rescale trick (dividing by
+    \texttt{otfSize2} this time) rather than the less-exercised 2-argument
+    \texttt{ift(in,out)} overload.
+\end{enumerate}
+Fixing only item 1 measurably improved but did not fully resolve the mismatch
+against \texttt{gradientFiniteDifference}; both are required together.
+
+\paragraph{Why masked previously.} Before \texttt{imgFT} was standardized to
+\cref{conv:imgft-standard} (it was previously $\overline{D_k}$,
+non-standard), the old \texttt{calcVogelWeight} computed $\overline{V_k}$
+instead of $V_k$ --- and that error exactly canceled the $h_k$
+point-reflection error. Fixing \texttt{imgFT} exposed the latent $h_k$ bug.
+
+\paragraph{Validation.} \texttt{gradientVogel} matches
+\texttt{gradientFiniteDifference} in sign for every mode, with a consistent
+(mode-independent) scale. Synthetic ground-truth tests (known injected
+$\alpha$): fixed code recovers the correct sign for every odd-order Zernike
+mode (tip/tilt, coma, trefoil, \ldots); pre-fix code has the opposite sign for
+every odd mode except tip/tilt in some configurations. Confirmed present,
+identically, in a pre-investigation release build (\texttt{0499001f}) --- not
+a regression from any other change in this investigation. \emph{Update:} the
+``consistent scale'' mentioned here was consistent but \emph{wrong} --- see
+\cref{conv:vogel-scale-pupil-weighting} and \cref{der:vogel-gradient-open}
+for the two further fixes (overall scale constant, pupil-weighting
+double-count) that bring it to an exact match, not just a consistent one.
+
+\section{\texttt{calcVogelWeight}: overall scale and pupil-weighting}
+\label{conv:vogel-scale-pupil-weighting}
+
+\paragraph{Overall scale.} \texttt{gradientVogel}'s \texttt{scale} constant
+was \texttt{-2.0*pupil->area/otfSize2}; should be the fixed, dimensionless
+\texttt{-4.0} (no \texttt{pupil->area} or \texttt{otfSize2} dependence at
+all). See \cref{der:vogel-gradient-open} for why --- in short, the
+derivation is of a \emph{squared} functional ($\texttt{OTF}$ quadratic in
+\texttt{PF}, via autocorrelation), and the product rule's extra term was
+never accounted for; \texttt{pupil->area/otfSize2} was a spurious stand-in
+normalization, not a real requirement.
+
+\paragraph{Pupil-weighting is double-counted.} \texttt{calcVogelWeight}'s
+final assignment was:
+\begin{quote}
+\texttt{vogPtr[ind.first] = imag(conj(pfPtr[ind.first])*tmpOtfPtr[ind.second]) * pupilPtr[ind.first];}
+\end{quote}
+but \texttt{pfPtr} already carries one power of the aperture amplitude
+($\texttt{PF}=A(x)\,e^{i\varphi(x)}$, \texttt{calcPFOTF}:
+\texttt{polar(pupilPtr[ind.first], phiPtr[ind.first])}), matching
+$\partial\texttt{PF}/\partial\varphi = i\,\texttt{PF}$ bringing down exactly
+one factor of $A(x)$ --- \texttt{vogPtr} is \emph{already} pupil-weighted via
+\texttt{pfPtr} before this line ever runs. The extra
+\texttt{*pupilPtr[ind.first]} squares the amplitude at every pixel instead.
+For a hard-edged binary mask ($A\in\{0,1\}$) this is a no-op ($0^2=0$,
+$1^2=1$), which is exactly why it stayed invisible: redux's real apertures
+are anti-aliased, with fractional coverage at the boundary (e.g.\
+\texttt{pupil->area}$=202.197$ for a nominally circular aperture --- a
+non-integer pixel count confirms non-binary edge weights). Fix: drop the
+extra \texttt{*pupilPtr[ind.first]}.
+
+\paragraph{Validation.} Finite-difference cross-check at individual pupil
+pixels (not mode-projected, which averages a boundary pixel's error away
+against the interior's) shows: before the fix, the relative error between
+the true per-pixel gradient and \texttt{vogPtr} tracked $(1-A(x))$ exactly
+(correlation $1.0000$), vanishing only in the fully-open interior ($A=1$).
+After both this fix and the scale fix above,
+\texttt{gradientVogel} matches \texttt{gradientFiniteDifference} to
+$\mathrm{ratio}=1.0000$, $\mathrm{std}=0.0000$ across all 51 modes on real
+data (\texttt{patch 14}, 2025-05-18 17:48:39 job) --- including modes that
+previously showed the largest residual (e.g.\ mode 8: $1.85\to1.0000$).

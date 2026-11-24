@@ -1,0 +1,89 @@
+\chapter{Properties of the forward model}
+\label{ch:properties}
+
+\section{OTF Hermitian symmetry}
+\label{prop:otf-hermitian}
+For any $g$, the autocorrelation $R(f)=\int g(\xi+f)\overline{g(\xi)}\,d\xi$
+satisfies
+\begin{equation}
+  R(-f) = \overline{R(f)}
+  \label{eq:autocorr-hermitian}
+\end{equation}
+(substitute $\xi\to\xi-f$). $\mathrm{OTF}=P\star P$ (autocorrelation of the
+pupil function, \texttt{SubImage::calcOTF}'s \texttt{autocorrelate()} path),
+so \cref{eq:autocorr-hermitian} gives
+$\mathrm{OTF}(-f)=\overline{\mathrm{OTF}(f)}$ unconditionally --- no aperture
+symmetry required. (Equivalent statement: PSF is real, so its FT is
+Hermitian.)
+
+\section{Even-order mode sign ambiguity}
+\label{prop:even-mode-ambiguity}
+For a centrosymmetric aperture mask, $A(-\xi)=A(\xi)$ (true for
+\texttt{redux}'s circular-plus-central-obstruction pupil, \texttt{Pupil::generate}),
+define $\phi'(\xi)=-\phi(-\xi)$ and $P'(\xi)=A(\xi)e^{i\phi'(\xi)}$. Then
+\begin{equation}
+  P'(\xi) = \overline{P(-\xi)} .
+  \label{eq:ppflip}
+\end{equation}
+Substituting into the autocorrelation:
+\begin{equation}
+  \mathrm{OTF}_{\phi'}(f) = \int P'(\xi+f)\overline{P'(\xi)}\,d\xi
+  \overset{\cref{eq:ppflip}}{=} \int \overline{P(-\xi-f)}\,P(-\xi)\,d\xi
+  = \overline{\mathrm{OTF}_\phi(-f)}
+  \overset{\cref{eq:autocorr-hermitian}}{=} \mathrm{OTF}_\phi(f) .
+  \label{eq:otf-invariant}
+\end{equation}
+Zernike modes have parity under $\xi\to-\xi$ matching radial order $n$
+(azimuthal order $m$ satisfies $m\equiv n\!\!\pmod 2$, since $n-m$ must be
+even): $Z_n^m(-\xi)=(-1)^n Z_n^m(\xi)$. Decomposing
+$\phi=\phi_{\mathrm{odd}}+\phi_{\mathrm{even}}$ by this parity,
+$\phi'=\phi_{\mathrm{odd}}-\phi_{\mathrm{even}}$. Combined with
+\cref{eq:otf-invariant}:
+\begin{equation}
+  \mathrm{OTF}(\phi_{\mathrm{odd}}+\phi_{\mathrm{even}}) = \mathrm{OTF}(\phi_{\mathrm{odd}}-\phi_{\mathrm{even}})
+  \label{eq:even-mode-flip}
+\end{equation}
+exactly, for any $\phi_{\mathrm{odd}},\phi_{\mathrm{even}}$. Flipping the sign
+of every even-order mode simultaneously leaves the OTF (hence the PSF, the
+metric $L$, and every accumulator built from them --- $P$, $Q$, \texttt{addPQ})
+exactly unchanged.
+
+\paragraph{Consequence.} With a single, non-diversity channel, $L(\alpha)$
+is exactly invariant under $\alpha_{\mathrm{even}}\to-\alpha_{\mathrm{even}}$
+(all even modes flipped together), not just locally near some point --- this
+holds as a global identity in $\alpha_{\mathrm{odd}}$ too. Every derivative of
+$L$ with respect to an even mode, of every order, vanishes at
+$\alpha_{\mathrm{even}}=0$: no finite-order local method (gradient, Hessian,
+\ldots) can resolve this sign, because the symmetry that forces it to vanish
+doesn't depend on which derivative order is used.
+
+\paragraph{Breaking the degeneracy.} A \emph{fixed}, nonzero diversity offset
+$d(\xi)$ (e.g.\ defocus, itself even-parity: $d(-\xi)=d(\xi)$) breaks this:
+the diversity channel's total even-parity phase is $\phi_{\mathrm{even}}+d$,
+and flipping only the \emph{estimated} $\phi_{\mathrm{even}}$ (not $d$, which
+is fixed) does not reproduce the transform of \cref{eq:even-mode-flip} for
+that channel. The two candidate solutions, indistinguishable on a single
+channel, now predict different diversity-channel images --- the joint
+(multi-channel) problem is well-posed in principle.
+
+\paragraph{Caveat.} Breaking the global "flip every even mode together"
+symmetry does not imply every individual even mode becomes well-conditioned
+once diversity is added. Focus-only diversity has been found empirically to
+not uniformly resolve every even mode (astigmatism, quadrafoil, \ldots) ---
+each azimuthal family $|m|$ plausibly carries further structure of its own
+that a single, rotationally-symmetric diversity term does not probe. Not yet
+reduced to a proof; treat as an open question, not an established result.
+
+\section{Implication for testing}
+\label{prop:even-mode-testing-implication}
+A single-channel (no diversity) synthetic test object has no meaningful
+"correct sign" to check for any even-order mode: $L(\alpha_{\mathrm{even}}) =
+L(-\alpha_{\mathrm{even}})$ exactly, to floating-point precision, by
+\cref{prop:even-mode-ambiguity}. Verifying this exact equality is itself a
+useful regression test of the metric/OTF machinery's symmetry --- a
+conjugation bug that broke this identity where it must hold would be a
+stronger, more specific signal than a generic sign mismatch. Adding a
+nonzero diversity channel should break the equality (generically,
+$L(\alpha_{\mathrm{even}}) \ne L(-\alpha_{\mathrm{even}})$); confirming that
+break is a direct check that diversity information is actually reaching the
+metric.

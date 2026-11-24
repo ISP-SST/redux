@@ -1,0 +1,119 @@
+\chapter{Derivations}
+\label{ch:derivations}
+
+\section{Multi-frame MOMFBD metric}
+\label{der:metric-definition}
+Per object, eliminating the common object estimate in closed form:
+\begin{equation}
+  L(\alpha) = \frac{1}{N}\sum_k \left[ \sum_j |D_{jk}|^2 \;-\; \frac{\bigl|\sum_j \overline{S_{jk}}\,D_{jk}\bigr|^2}{\sum_j |S_{jk}|^2} \right],
+  \qquad N = \texttt{otfSize2} .
+  \label{eq:metric-L}
+\end{equation}
+\texttt{Object::calcMetric}:
+\texttt{currentMetric += ftsPtr[ind] - norm(pPtr[ind])/qPtr[ind]}, then
+divided by $N$. \texttt{ftsPtr}$=\sum_j|D_{jk}|^2$ (\texttt{SubImage::addFT}),
+$P=\texttt{pPtr}=\sum_j\overline{S_{jk}}D_{jk}$,
+$Q=\texttt{qPtr}=\sum_j|S_{jk}|^2$ (both \texttt{SubImage::addPQ},
+\cref{conv:addpq-p-convention}).
+
+\section{Exact metric change under a trial OTF perturbation}
+\label{der:metric-change}
+\texttt{SubImage::metricChange}: change in \cref{eq:metric-L}'s per-pixel term
+when one sub-image's OTF changes $S\to S+\delta S$, other frames' $P,Q$
+contributions held fixed. $\delta s \equiv
+\texttt{OTF}_{\mathrm{new}}-\texttt{OTF}_{\mathrm{old}} = \overline{\delta S}$
+(\texttt{OTF}$=\overline S$, \cref{eq:otf-is-conj-s}):
+\begin{align}
+  \delta P &= D\,\delta s \qquad\;\; (\texttt{dp = ftPtr[ind]*dsj}), \\
+  \delta Q &= 2\,\mathrm{Re}\bigl(\overline{\texttt{OTF}_{\mathrm{old}}}\,\delta s\bigr) + |\delta s|^2 \qquad (\texttt{dq}), \\
+  \delta(|P|^2) &= 2\,\mathrm{Re}\bigl(\overline{\delta P}\,P\bigr) + |\delta P|^2 \qquad (\texttt{dn}).
+\end{align}
+$\delta Q$, $\delta(|P|^2)$ are exact identities
+($|a+b|^2-|a|^2=2\mathrm{Re}(\overline a b)+|b|^2$), not linearizations.
+Substituting into \cref{eq:metric-L}'s second term:
+\begin{equation}
+  \frac{|P+\delta P|^2}{Q+\delta Q} - \frac{|P|^2}{Q}
+  = \frac{Q\,\delta(|P|^2) - \delta Q\,|P|^2}{Q(Q+\delta Q)} .
+\end{equation}
+Enters \cref{eq:metric-L} with a minus sign, so (before $1/N$):
+\begin{equation}
+  \delta L \cdot N = -\frac{Q\,\delta(|P|^2) - \delta Q\,|P|^2}{Q\,(Q+\delta Q)}
+  = \texttt{-(q[ind]*dn - dq*norm(p[ind])) / (q[ind]*(q[ind]+dq))} .
+\end{equation}
+No approximation anywhere in \texttt{metricChange} itself; any error in a
+resulting gradient estimate comes from how $\delta s$ was produced upstream
+(\cref{der:metric-gradient}).
+
+\section{Finite-difference gradient}
+\label{der:metric-gradient}
+\texttt{SubImage::gradientFiniteDifference}: perturbs
+$\phi \to \phi + h\,\mathrm{mode}_m$ (\texttt{addToPhi}, step
+$h=\texttt{grad\_step}$), recomputes OTF, forward-difference quotient:
+\begin{equation}
+  \frac{\partial L}{\partial \alpha_m} \approx \frac{L(\phi+h\,\mathrm{mode}_m) - L(\phi)}{h}
+  = \frac{\texttt{metricChange(newOTF)}}{h}\cdot\texttt{object.weight} .
+\end{equation}
+Numerator exact (\cref{der:metric-change}); $O(h)$ truncation error from the
+step itself. Not used in production (too slow). Used as independent
+cross-check for \texttt{gradientVogel}: a sign disagreement, or a
+mode-dependent (non-constant) scale disagreement, indicates a bug in the
+analytic path.
+
+\section{Analytic (Vogel) gradient}
+\label{der:vogel-gradient-open}
+\texttt{SubImage::gradientVogel}/\texttt{calcVogelWeight} compute the same
+derivative as \cref{der:metric-gradient}, via the closed-form gradient of
+Vogel, Chan \& Plemmons~\cite{vogel98fast}, Appendix B (taken as given, not
+re-derived here).
+
+Paper's per-frequency quantity, substituted into \texttt{redux}'s
+$P=\sum\overline S D$ convention (\cref{conv:addpq-p-convention}): exactly
+\cref{eq:vogel-vk} (\cref{conv:vogel-hk-reflection}). Checked bit-exact
+against a from-scratch NumPy re-implementation.
+
+The paper's $\mathcal{F},\mathcal{F}^{-1}$ (acting on $V_k$ and the
+generalized pupil function to produce the final per-mode scalar) use the
+paper's own transform-direction convention, not automatically
+\texttt{redux}'s (\cref{conv:fft-convention,conv:fouriertransform-statefulness}).
+Which direction to use for $h_k$ and the companion step is
+\cref{conv:vogel-hk-reflection}.
+
+Chain rule through $\varphi=\sum_m\alpha_m\,\mathrm{mode}_m$
+(\cref{conv:alpha-wavelength-units}) into the final per-mode scalar: plain
+linear substitution, matching \texttt{gradientVogel}/\texttt{gradientVogel2}'s
+per-mode scaling by \texttt{modePointers[m]} and an overall scale constant.
+
+\paragraph{Overall scale: $-4$, not $-2\,\texttt{pupil->area/otfSize2}$.}
+The pre-fix code used \texttt{scale = -2.0*pupil->area/otfSize2}, a
+pupil/grid-size-dependent prefactor. A per-pupil-pixel finite-difference
+cross-check (not just per-mode, which can average a scale error away against
+a mode's own shape --- \cref{conv:vogel-scale-pupil-weighting}) shows the
+correct prefactor is exactly $-4$, and is grid-size-\emph{independent}:
+confirmed to $\mathrm{ratio}=-4.0000$, correlation $-1.00000$, at multiple
+pupil sizes, including both the tight $\texttt{pupilRadius}=
+\texttt{pupilPixels}/2$ ratio the production solver actually uses and a
+looser $1/3$ ratio used for exploratory synthetic sweeps. Two factors of 2
+multiply to give this:
+\begin{enumerate}
+  \item the standard Wirtinger real-chain-rule factor (real $L$, complex
+    \texttt{OTF}) --- expected, already present as the leading \texttt{-2};
+  \item a second factor of 2 from $\texttt{OTF}=\text{autocorrelate}(\texttt{PF})$
+    being \emph{quadratic} in \texttt{PF}, not linear. Differentiating the
+    product $\texttt{PF}(x)\,\overline{\texttt{PF}(x-k)}$ by the product rule
+    gives two additive terms (one from varying each factor), and both map
+    onto the same convolution-with-$V_k$ structure the $h_k$/$g_l$ machinery
+    already computes --- they add rather than cancel.
+\end{enumerate}
+The \texttt{pupil->area/otfSize2} factor in the old code was spurious: once
+the autocorrelation chain rule is tracked through correctly, no leftover
+grid-size dependence remains --- the metric's own $1/N$ normalization
+(\cref{eq:metric-L}) is exactly cancelled by the Parseval factor introduced
+when rewriting the OTF-space sum as a pupil-space map, leaving a clean,
+dimensionless constant.
+
+\begin{thebibliography}{9}
+\bibitem{vogel98fast} C.~R.~Vogel, T.~Chan, R.~Plemmons, \emph{Fast Algorithms for
+  Phase Diversity-Based Blind Deconvolution}, Proc.\ SPIE 3353, Adaptive
+  Optical System Technologies, 1998. (Paywalled, SPIE Digital Library, no
+  public link.)
+\end{thebibliography}

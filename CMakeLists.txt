@@ -12,6 +12,7 @@ mark_as_advanced(RDX_DIR)
 
 include(${RDX_DIR}/cmake/config.cmake)
 include(${RDX_DIR}/cmake/doxygen.cmake)
+include(${RDX_DIR}/cmake/notes.cmake)
 
 include_directories(${RDX_DIR}/include)
 

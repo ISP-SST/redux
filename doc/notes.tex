@@ -1,0 +1,27 @@
+\documentclass[11pt]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{mathtools}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue]{hyperref}
+\usepackage{cleveref}
+
+% Tag convention: \label{conv:<tag>} / \label{der:<tag>} / \label{prop:<tag>} /
+% \label{eq:<tag>}, cited verbatim from code comments ("[conv:vogel-hk-reflection]")
+% so the two sides survive renumbering and are findable by grep in either direction.
+
+\title{REDUX Notes: Conventions, Derivations, and Properties}
+\author{Institute for Solar Physics}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\input{notes_conventions}
+\input{notes_derivations}
+\input{notes_properties}
+
+\end{document}
