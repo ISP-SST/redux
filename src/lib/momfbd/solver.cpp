@@ -304,8 +304,11 @@ double Solver::metricAt( double step ) {
                 for( const auto& im RDX_UNUSED: c->getSubImages() ) {
                     boost::asio::post(ioContext,  [this, o, normalization, step, otfPtr, phiPtr, phiGradPtr] {
                         const double* pupilPtr = o->pupil->get();
-                        for( const auto& ind: o->pupil->pupilInOTF ) {
-                            otfPtr[ind.second] = polar(pupilPtr[ind.first]*normalization, phiPtr[ind.first]+step*phiGradPtr[ind.first]);
+                        for( const auto& seg: o->pupil->pupilInOTFSegments ) {
+                            for( size_t k=0; k<seg.length; ++k ) {
+                                size_t pi = seg.pupilStart+k, oi = seg.otfStart+k;
+                                otfPtr[oi] = polar(pupilPtr[pi]*normalization, phiPtr[pi]+step*phiGradPtr[pi]);
+                            }
                         }
                         //im->tmpOTF.ft(otfPtr); FIXME: broke with thread_local
                         //im->tmpOTF.norm();

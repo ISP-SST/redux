@@ -502,9 +502,11 @@ void Object::addDiffToPQ(const redux::image::FourierTransform& ft, const Array<c
     const complex_t *otfPtr = otf.get( );
     const complex_t *ootfPtr = oldotf.get( );
 
-    for( auto& ind: pupil->otfSupport ){
-        qPtr[ind] += norm(otfPtr[ind] )- norm(ootfPtr[ind] );
-        pPtr[ind] += conj(ftPtr[ind] )*( otfPtr[ind] - ootfPtr[ind] );
+    for( const auto& seg: pupil->otfSupportSegments ){
+        for( size_t ind=seg.start; ind<seg.start+seg.length; ++ind ) {
+            qPtr[ind] += norm(otfPtr[ind] )- norm(ootfPtr[ind] );
+            pPtr[ind] += conj(ftPtr[ind] )*( otfPtr[ind] - ootfPtr[ind] );
+        }
     }
 }
 
@@ -514,11 +516,13 @@ void Object::addToPQ(const complex_t* pp, const double* qq ){
     lock_guard<mutex> lock( mtx );
     double *qPtr = Q.get( );
     complex_t *pPtr = P.get( );
-    for( auto& ind: pupil->otfSupport ){
-        qPtr[ind] += qq[ind];
-        pPtr[ind] += pp[ind];
+    for( const auto& seg: pupil->otfSupportSegments ){
+        for( size_t ind=seg.start; ind<seg.start+seg.length; ++ind ) {
+            qPtr[ind] += qq[ind];
+            pPtr[ind] += pp[ind];
+        }
     }
-    
+
 }
 
 
@@ -545,12 +549,14 @@ void Object::calcHelpers(void ){
     double *psPtr = PS.get( );
     double *qsPtr = QS.get( );
 
-    for( auto& ind: pupil->otfSupport ){
-        pqPtr[ind] = pPtr[ind] * qPtr[ind];
-        psPtr[ind] = norm( pPtr[ind] );
-        qsPtr[ind] = qPtr[ind] * qPtr[ind];
+    for( const auto& seg: pupil->otfSupportSegments ){
+        for( size_t ind=seg.start; ind<seg.start+seg.length; ++ind ) {
+            pqPtr[ind] = pPtr[ind] * qPtr[ind];
+            psPtr[ind] = norm( pPtr[ind] );
+            qsPtr[ind] = qPtr[ind] * qPtr[ind];
+        }
     }
-    
+
 }
 
 
@@ -610,8 +616,10 @@ void Object::calcMetric( void ){
     currentMetric = 0;
     //size_t N = 4*pupilPixels*pupilPixels;
     //for( size_t ind=0; ind<N; ++ind ){
-    for( auto & ind : pupil->otfSupport ){
-        currentMetric +=( ftsPtr[ind] - norm( pPtr[ind] )/ qPtr[ind] );
+    for( const auto& seg : pupil->otfSupportSegments ){
+        for( size_t ind=seg.start; ind<seg.start+seg.length; ++ind ) {
+            currentMetric +=( ftsPtr[ind] - norm( pPtr[ind] )/ qPtr[ind] );
+        }
     }
 
     currentMetric /=( patchSize*patchSize );

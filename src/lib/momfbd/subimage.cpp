@@ -230,9 +230,11 @@ void SubImage::addPQ (const complex_t* otf, complex_t* P, double* Q) const {
     // imgFT (ftPtr) = D (standard), but OTF is stored conjugated.
     // So ftPtr*otf = D*conj(S), which is exactly the Vogel formula P = conj(S)*D.
     const complex_t* ftPtr = imgFT.get();
-    for( const size_t& ind: object.pupil->otfSupport ) {
-        Q[ind] += norm(otf[ind]);                    // Q += sj.re^2 + sj.im^2 = norm(sj)
-        P[ind] += ftPtr[ind] * otf[ind];             // P += conj(sj)*ft = ft*otf    c.f. Vogel
+    for( const auto& seg: object.pupil->otfSupportSegments ) {
+        for( size_t ind=seg.start; ind<seg.start+seg.length; ++ind ) {
+            Q[ind] += norm(otf[ind]);                    // Q += sj.re^2 + sj.im^2 = norm(sj)
+            P[ind] += ftPtr[ind] * otf[ind];             // P += conj(sj)*ft = ft*otf    c.f. Vogel
+        }
     }
 
 }
@@ -253,15 +255,16 @@ void SubImage::restore( complex_t* obj, double* obj_norm ) const {
 
     const complex_t* ftPtr = imgFT.get();
     const complex_t* otfPtr = OTF.get();
-    for( const size_t& ind: object.pupil->otfSupport ) {
-        obj_norm[ind] += norm(otfPtr[ind]);
-        // imgFT (ftPtr) = D (standard), but OTF is stored conjugated.
-        // So this is D*conj(S) = conj(S)*D, the textbook Wiener-numerator term,
-        // matching addPQ's formula exactly. No conjugate needed.
-        obj[ind] += ftPtr[ind] * otfPtr[ind];
+    for( const auto& seg: object.pupil->otfSupportSegments ) {
+        for( size_t ind=seg.start; ind<seg.start+seg.length; ++ind ) {
+            obj_norm[ind] += norm(otfPtr[ind]);
+            // imgFT (ftPtr) = D (standard), but OTF is stored conjugated.
+            // So this is D*conj(S) = conj(S)*D, the textbook Wiener-numerator term,
+            // matching addPQ's formula exactly. No conjugate needed.
+            obj[ind] += ftPtr[ind] * otfPtr[ind];
+        }
     }
-    
-    
+
 }
 
 
@@ -274,12 +277,14 @@ double SubImage::metricChange( const complex_t* newOTF ) const {
     
     complex_t dp, dsj;
     double dl(0.0);
-    for( size_t& ind: object.pupil->otfSupport ) {
-        dsj = newOTF[ind] - oldOTF[ind];            // change in sj (sj=OTF is stored conjugated)
-        dp = ftPtr[ind] * dsj;                      // dP = ft*dsj = D*d(conj(S)) = conj(dS)*D
-        double dq = 2.0 * (oldOTF[ind].real() * dsj.real() + oldOTF[ind].imag() * dsj.imag()) + norm (dsj);
-        double dn = 2.0 * (dp.real() * p[ind].real() + dp.imag() * p[ind].imag()) + norm (dp);
-        dl -= (q[ind] * dn - dq * (norm (p[ind]))) / (q[ind] * (q[ind]+dq));
+    for( const auto& seg: object.pupil->otfSupportSegments ) {
+        for( size_t ind=seg.start; ind<seg.start+seg.length; ++ind ) {
+            dsj = newOTF[ind] - oldOTF[ind];            // change in sj (sj=OTF is stored conjugated)
+            dp = ftPtr[ind] * dsj;                      // dP = ft*dsj = D*d(conj(S)) = conj(dS)*D
+            double dq = 2.0 * (oldOTF[ind].real() * dsj.real() + oldOTF[ind].imag() * dsj.imag()) + norm (dsj);
+            double dn = 2.0 * (dp.real() * p[ind].real() + dp.imag() * p[ind].imag()) + norm (dp);
+            dl -= (q[ind] * dn - dq * (norm (p[ind]))) / (q[ind] * (q[ind]+dq));
+        }
     }
     return dl / otfSize2;
 }
@@ -327,8 +332,10 @@ double SubImage::gradientVogel(uint16_t modeIndex ) {
     // factor (real L, complex OTF), and a second one from OTF=autocorrelate(PF)
     // being quadratic in PF (product rule gives two additive terms).
     double scale = -4.0;
-    for( auto & ind : object.pupil->pupilSupport ) {
-        ret += scale * vogPtr[ind] * modePtr[ind];
+    for( const auto& seg : object.pupil->pupilSupportSegments ) {
+        for( size_t ind=seg.start; ind<seg.start+seg.length; ++ind ) {
+            ret += scale * vogPtr[ind] * modePtr[ind];
+        }
     }
 
     return ret*object.weight;
@@ -346,8 +353,10 @@ void SubImage::gradientVogel2( double* agrad, const bool* enabledModes ) {
         if( enabledModes[m] ) {
             const double* modePtr = modes->modePointers[m];
             double tmp(0);
-            for( auto & ind : object.pupil->pupilSupport ) {
-                tmp += vogPtr[ind] * modePtr[ind];
+            for( const auto& seg : object.pupil->pupilSupportSegments ) {
+                for( size_t ind=seg.start; ind<seg.start+seg.length; ++ind ) {
+                    tmp += vogPtr[ind] * modePtr[ind];
+                }
             }
             agrad[m] += tmp*scale;
         }
@@ -390,10 +399,12 @@ void SubImage::calcVogelWeight( complex_t* pq, double* ps, double* qs ) {
         }
     }
     tmp->OTF.zero();
-    for( const size_t& ind: object.pupil->otfSupport ) {
-        // V_k = (conj(PQ)*D_k - PS*S_k)/QS  (Vogel/Chan/Plemmons 1998, eq.25, mapped onto
-        // redux's P=Sum(conj(S)*D).
-        tmpOtfPtr[ind] = (conj(pq[ind])*ftPtr[ind] - ps[ind]*conj(otfPtr[ind])) / qs[ind];
+    for( const auto& seg: object.pupil->otfSupportSegments ) {
+        for( size_t ind=seg.start; ind<seg.start+seg.length; ++ind ) {
+            // V_k = (conj(PQ)*D_k - PS*S_k)/QS  (Vogel/Chan/Plemmons 1998, eq.25, mapped onto
+            // redux's P=Sum(conj(S)*D).
+            tmpOtfPtr[ind] = (conj(pq[ind])*ftPtr[ind] - ps[ind]*conj(otfPtr[ind])) / qs[ind];
+        }
     }
 
     FourierTransform::reorder( tmpOtfPtr, otfSize, otfSize );
@@ -422,8 +433,11 @@ void SubImage::calcVogelWeight( complex_t* pq, double* ps, double* qs ) {
     FourierTransform::reorder( tmpOtfPtr, otfSize, otfSize );
 
     double* vogPtr = vogel.get();
-    for( auto & ind : object.pupil->pupilInOTF ) {
-        vogPtr[ind.first] = imag(conj(pfPtr[ind.first])*tmpOtfPtr[ind.second]);
+    for( const auto& seg : object.pupil->pupilInOTFSegments ) {
+        for( size_t k=0; k<seg.length; ++k ) {
+            size_t pi = seg.pupilStart+k, oi = seg.otfStart+k;
+            vogPtr[pi] = imag(conj(pfPtr[pi])*tmpOtfPtr[oi]);
+        }
     }
 
 }
@@ -590,12 +604,15 @@ void SubImage::calcOTF(complex_t* otfPtr, const double* phiOffset, double scale)
     const double* phiPtr = phi.get();
     const double* pupilPtr = object.pupil->get();
     
-    for (auto & ind : object.pupil->pupilInOTF) {
+    for( const auto& seg : object.pupil->pupilInOTFSegments ) {
+        for( size_t k=0; k<seg.length; ++k ) {
+            size_t pi = seg.pupilStart+k, oi = seg.otfStart+k;
 #ifdef USE_LUT
-        otfPtr[ind.second] = getPolar( pupilPtr[ind.first]*channel.otfNormalization, phiPtr[ind.first]+scale*phiOffset[ind.first]);
+            otfPtr[oi] = getPolar( pupilPtr[pi]*channel.otfNormalization, phiPtr[pi]+scale*phiOffset[pi]);
 #else
-        otfPtr[ind.second] = polar(pupilPtr[ind.first]*channel.otfNormalization, phiPtr[ind.first]+scale*phiOffset[ind.first]);
+            otfPtr[oi] = polar(pupilPtr[pi]*channel.otfNormalization, phiPtr[pi]+scale*phiOffset[pi]);
 #endif
+        }
     }
 
    Solver::tmp()->OTF.autocorrelate( otfPtr, true );
@@ -609,12 +626,15 @@ void SubImage::calcOTF( complex_t* otfPtr, const double* phiPtr ) const {
 
     const double* pupilPtr = object.pupil->get();
 
-    for( auto& ind : object.pupil->pupilInOTF ) {
+    for( const auto& seg : object.pupil->pupilInOTFSegments ) {
+        for( size_t k=0; k<seg.length; ++k ) {
+            size_t pi = seg.pupilStart+k, oi = seg.otfStart+k;
 #ifdef USE_LUT
-        otfPtr[ind.second] = getPolar( pupilPtr[ind.first]*channel.otfNormalization, phiPtr[ind.first]);
+            otfPtr[oi] = getPolar( pupilPtr[pi]*channel.otfNormalization, phiPtr[pi]);
 #else
-        otfPtr[ind.second] = polar(pupilPtr[ind.first]*channel.otfNormalization, phiPtr[ind.first]);
+            otfPtr[oi] = polar(pupilPtr[pi]*channel.otfNormalization, phiPtr[pi]);
 #endif
+        }
     }
 
     Solver::tmp()->OTF.autocorrelate( otfPtr, true );
@@ -637,13 +657,16 @@ void SubImage::calcPFOTF(void) {
     
     const double* pupilPtr = object.pupil->get();
     
-    for( const auto& ind: object.pupil->pupilInOTF ) {
+    for( const auto& seg: object.pupil->pupilInOTFSegments ) {
+        for( size_t k=0; k<seg.length; ++k ) {
+            size_t pi = seg.pupilStart+k, oi = seg.otfStart+k;
 #ifdef USE_LUT
-        pfPtr[ind.first] = getPolar( pupilPtr[ind.first], phiPtr[ind.first]);
+            pfPtr[pi] = getPolar( pupilPtr[pi], phiPtr[pi]);
 #else
-        pfPtr[ind.first] = polar(pupilPtr[ind.first], phiPtr[ind.first]);
+            pfPtr[pi] = polar(pupilPtr[pi], phiPtr[pi]);
 #endif
-        otfPtr[ind.second] = channel.otfNormalization*pfPtr[ind.first];
+            otfPtr[oi] = channel.otfNormalization*pfPtr[pi];
+        }
     }
 
     Solver::tmp()->OTF.autocorrelate( otfPtr, true );
