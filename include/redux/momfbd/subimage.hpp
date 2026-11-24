@@ -167,6 +167,7 @@ namespace redux {
             // Never (de-)conjugate the OTF in place!!  ...since the gradient machinery depends on it always being conj(S).
             redux::util::Array<double> phi;         //!< Array containing the phase of this OTF               size = pupilsize
             std::shared_ptr<complex_t> PF;          //!< Pupil Function = pupilmask * exp(i*phi).             size = pupilsize
+            std::shared_ptr<complex_t> PF_fft;      //!< FFT of the PF, reused to skip a second FFT.          size = 2*pupilsize
             redux::image::FourierTransform OTF;     //!< Optical Transfer Function, (conjugated!)             size = 2*pupilsize
             redux::image::FourierTransform imgFT;   //!< Fourier transform of img = D (standard).             size = 2*pupilsize
             redux::util::Array<double> vogel;       //!< used for the Vogel-method of gradient computaion     size = pupilsize

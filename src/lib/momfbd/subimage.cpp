@@ -88,12 +88,14 @@ void SubImage::setPatchInfo( uint32_t i, const PointI& pos, const PointF& resOff
         otfSize2 = otfSize*otfSize;
         phi.resize( pupilSize, pupilSize );
         PF = redux::util::rdx_get_shared<complex_t>(pupilSize2);
+        PF_fft = redux::util::rdx_get_shared<complex_t>(otfSize2);
         OTF.init( otfSize, otfSize, REORDER_IMG|REORDER_FT|FULLCOMPLEX|NORMALIZE_FT );
         OTF.setCentered();  // OTF is nat called through "ft", so we need to set "centered" manually.
         imgFT.init( otfSize, otfSize, REORDER_FT|FULLCOMPLEX );
         vogel.resize( pupilSize, pupilSize );
         phi.zero();
         std::fill_n( PF.get(), pupilSize2, complex_t(0) );
+        std::fill_n( PF_fft.get(), otfSize2, complex_t(0) );
         OTF.zero();
         imgFT.zero();
         vogel.zero();
@@ -379,22 +381,19 @@ void SubImage::calcVogelWeight( complex_t* pq, double* ps, double* qs ) {
     complex_t* glPtr = tmp->C.get();
     complex_t* hjPtr = tmp->C2.get();
 
-    tmp->OTF.zero();
-    FourierTransform::reorderInto( pfPtr, pupilSize, pupilSize, tmpOtfPtr, otfSize, otfSize );
-
-    tmp->OTF.ift(hjPtr);
-    // ift(embedded PF) gives the reflected, 1/otfSize2 scaled, version of what's
-    // needed here: h_k must be the forward-transform-convention field (matching S_k=
-    // conj(otfPtr)'s convention, S_k=FFT(PSF), standard/forward), but ift(X)[n] =
-    // FFT(X)[-n]/otfSize2. Undo both: reflect back and rescale.
+    // hj[y,x] = (-1)^(y+x) * PF_fft[y,x] / otfNormalization
+    // Reuses calcPFOTF's own forward FFT instead of redoing reorderInto(PF)+ift() here.
     {
-        complex_t* tmpBuf = glPtr;    // glPtr not yet used at this point in the function
-        std::copy_n( hjPtr, otfSize2, tmpBuf );
+        const double invNorm = 1.0/channel.otfNormalization;
+        const complex_t* fftPtr = PF_fft.get();
         for( size_t y=0; y<otfSize; ++y ) {
-            size_t ry = (otfSize-y)%otfSize;
+            double rowSign = (y&1) ? -invNorm : invNorm;
+            const complex_t* srcRow = fftPtr + y*otfSize;
+            complex_t* dstRow = hjPtr + y*otfSize;
+            double sign = rowSign;
             for( size_t x=0; x<otfSize; ++x ) {
-                size_t rx = (otfSize-x)%otfSize;
-                hjPtr[y*otfSize+x] = tmpBuf[ry*otfSize+rx] * double(otfSize2);
+                dstRow[x] = srcRow[x] * sign;
+                sign = -sign;
             }
         }
     }
@@ -669,7 +668,16 @@ void SubImage::calcPFOTF(void) {
         }
     }
 
-    Solver::tmp()->OTF.autocorrelate( otfPtr, true );
+    // Inlined FourierTransform::autocorrelate( otfPtr, true ), stashing the forward FFT
+    // (before squaring) into PF_fft. Reused directly by calcVogelWeight() to skip
+    // recomputing the same transform there.
+    auto tmp = Solver::tmp();
+    tmp->OTF.ft( otfPtr, PF_fft.get(), FULLCOMPLEX );
+    complex_t* normBuf = tmp->C.get();
+    std::transform( PF_fft.get(), PF_fft.get()+otfSize2, normBuf,
+                     []( const complex_t& a ) { return std::norm(a); } );
+    tmp->OTF.ift( normBuf, otfPtr, NORMALIZE_FT|FULLCOMPLEX );
+    FourierTransform::reorder( otfPtr, otfSize, otfSize );
 
 }
 

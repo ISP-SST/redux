@@ -191,6 +191,62 @@ a regression from any other change in this investigation. \emph{Update:} the
 for the two further fixes (overall scale constant, pupil-weighting
 double-count) that bring it to an exact match, not just a consistent one.
 
+\section{\texttt{calcVogelWeight}: reusing \texttt{calcPFOTF}'s FFT for $h_k$}
+\label{conv:vogel-hk-fft-reuse}
+
+\paragraph{Motivation.} \texttt{calcPFOTF} already computes
+$F_A := \mathrm{FFT}(A)$, where $A$ is the \texttt{otfNormalization}-scaled
+pupil function embedded directly (no shift) at offset $\mathtt{pupilSize}/2$
+in the padded \texttt{otfSize}$\times$\texttt{otfSize} buffer (its own
+\texttt{pupilInOTF} index map), as the first step of its (now inlined)
+\texttt{autocorrelate()} call. \texttt{calcVogelWeight}'s $h_k$
+(\cref{conv:vogel-hk-reflection}) is a second, independent forward transform
+of the \emph{same} pupil function, just embedded differently --- via
+\texttt{reorderInto(pfPtr,\ldots)} (no \texttt{otfNormalization}, and no
+\texttt{center} argument, i.e.\ a quadrant-swap/corner placement $B$, not
+$A$'s direct centered placement). Stash $F_A$ (as \texttt{PF\_fft}) and derive
+$h_k$ from it directly, skipping the second FFT entirely.
+
+\paragraph{Derivation.} Write $N=\texttt{otfSize}$, $M=\texttt{pupilSize}/2$
+(so $N=4M$ exactly). $A[n]=f[n-M]$ for $n\in[M,M+P)$ ($P=\texttt{pupilSize}$),
+else 0 (direct placement). $B$'s quadrant-swap-then-corner-place is, in 1D,
+equivalent to placing $f$'s low/high frequency halves at $B$'s two corners
+(a standard zero-pad-a-spectrum operation). Evaluating both DFT sums
+directly:
+\begin{equation}
+  \mathrm{FFT}(A)[k] = e^{-2\pi i k M/N}\,F_P(k), \qquad
+  \mathrm{FFT}(B)[k] = e^{+2\pi i k M/N}\,F_P(k)
+  \label{eq:vogel-hk-reuse-AB}
+\end{equation}
+where $F_P(k):=\sum_{n=0}^{P-1} f[n]\,e^{-2\pi i k n/N}$ is $f$'s own
+zero-padded-at-the-corner transform (shared by both). So
+$\mathrm{FFT}(B)[k] = e^{4\pi i k M/N}\,\mathrm{FFT}(A)[k] = e^{i\pi k}\,\mathrm{FFT}(A)[k] = (-1)^k\,\mathrm{FFT}(A)[k]$,
+using $4M/N=1$. In 2D (separable): $\mathrm{FFT}(B)[y,x] = (-1)^{y+x}\,\mathrm{FFT}(A)[y,x]$.
+
+By \cref{conv:vogel-hk-reflection}, this branch's $h_k = \mathrm{FFT}(B)$
+directly: the reflect in \cref{eq:ift-is-reflected-ft} (converting
+\texttt{ift(B)} into a forward-transform quantity) and $h_k$'s own
+reflect-back step (\cref{conv:vogel-hk-reflection}'s fix, item~1) cancel
+exactly, leaving no net reflection. Combined with
+$\texttt{PF\_fft}=\mathrm{FFT}(A)\cdot\texttt{otfNormalization}$:
+\begin{equation}
+  h_k[y,x] = (-1)^{y+x}\,\texttt{PF\_fft}[y,x] / \texttt{otfNormalization}
+  \label{eq:vogel-hk-reuse-formula}
+\end{equation}
+No reflection and no \texttt{otfSize2} factor --- unlike the superficially
+similar reuse formula on an unrelated, earlier (pre-\cref{conv:vogel-hk-reflection})
+codebase, whose $h_k$ was the \emph{uncorrected} \texttt{ift(B)} (one reflect
+and a $1/N^2$ short of this branch's $h_k$); the two reuse formulas differ
+precisely by that missing correction, not by a bug in either.
+
+\paragraph{Validation.} Testsuite's \texttt{gradientVogel} vs
+\texttt{gradientFiniteDifference} coverage (\cref{conv:vogel-hk-reflection})
+passes unchanged. Additionally cross-checked directly against the original
+\texttt{reorderInto+ift+reflect+rescale} computation on a real single-patch
+job: max relative difference $6.3\times10^{-15}$ across $\sim$98000 samples
+(every subimage, every solver iteration) --- floating-point reordering noise,
+not a discrepancy.
+
 \section{\texttt{calcVogelWeight}: overall scale and pupil-weighting}
 \label{conv:vogel-scale-pupil-weighting}
 
