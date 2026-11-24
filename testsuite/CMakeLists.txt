@@ -39,6 +39,7 @@ set( RDX_TEST_SRC
         "momfbd/data.cpp"
         "momfbd/job.cpp"
         "momfbd/momfbd.cpp"
+        "momfbd/subimage.cpp"
 )
 
 

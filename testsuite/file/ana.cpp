@@ -83,7 +83,7 @@ namespace testsuite {
                 CHECK(  data.dimSize( 1 ) == 5  );
                 for( size_t j = 0; j < data.dimSize( 0 ); ++j ) {
                     for( size_t k = 0; k < data.dimSize( 1 ); ++k ) {
-                        CHECK(  data( j, k ) == j + k  );
+                        CHECK(  data( j, k ) == (int64_t)(j + k)  );
                     }
                 }
             }
@@ -99,7 +99,7 @@ namespace testsuite {
             CHECK(  array.dimSize( 1 ) == 50  );
             for( size_t j = 0; j < array.dimSize( 0 ); ++j ) {
                 for( size_t k = 0; k < array.dimSize( 1 ); ++k ) {
-                    CHECK(  array( j, k ) == j + k  );
+                    CHECK(  array( j, k ) == (int64_t)(j + k)  );
                 }
             }
 
@@ -110,7 +110,7 @@ namespace testsuite {
             CHECK(  array.dimSize( 1 ) == 50  );
             for( size_t j = 0; j < array.dimSize( 0 ); ++j ) {
                 for( size_t k = 0; k < array.dimSize( 1 ); ++k ) {
-                    CHECK(  array( j, k ) == j + k  );
+                    CHECK(  array( j, k ) == (int64_t)(j + k)  );
                 }
             }
 
@@ -122,7 +122,7 @@ namespace testsuite {
             CHECK(  image.dimSize( 1 ) == 50  );
             for( size_t j = 0; j < image.dimSize( 0 ); ++j ) {
                 for( size_t k = 0; k < image.dimSize( 1 ); ++k ) {
-                    CHECK(  image( j, k ) == j + k  );
+                    CHECK(  image( j, k ) == (int64_t)(j + k)  );
                 }
             }
 

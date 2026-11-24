@@ -92,8 +92,6 @@ namespace testsuite {
 
         }
 
-#pragma GCC diagnostic pop
-
         TEMPLATE_TEST_CASE( "stringTo<T> integer cast + overflow", "[string]",
                             int8_t, uint8_t, int16_t, uint16_t, int32_t, uint32_t, int64_t, uint64_t ) {
             using T = TestType;
@@ -111,6 +109,8 @@ namespace testsuite {
                 CHECK_THROWS_AS( stringTo<T>( " -1 " ), boost::numeric::negative_overflow );
             }
         }
+
+#pragma GCC diagnostic pop
 
         TEST_CASE( "stringTo<float/double> parsing", "[string]" ) {
             CHECK( stringTo<float>( " 0 " ) == 0.0f );

@@ -131,10 +131,10 @@ namespace testsuite {
                 
                 // check that whole datablok is accessing the right element
                 for( size_t i(0); i < nElements; ++i ) {
-                    CHECK( (it.pos()) == (i) );
-                    CHECK( (cit.pos()) == (i) );
-                    CHECK( (*it) == (i) );
-                    CHECK( (*cit) == (i) );
+                    CHECK( (it.pos()) == (int64_t)(i) );
+                    CHECK( (cit.pos()) == (int64_t)(i) );
+                    CHECK( (*it) == (T)(i) );
+                    CHECK( (*cit) == (T)(i) );
                     it++,cit++;
                 }
             
@@ -143,8 +143,8 @@ namespace testsuite {
                 
                 // postfix ++
                 for( size_t i(0); i < nElements; ++i ) {
-                    CHECK( (*it++) == (i) );
-                    CHECK( (*cit++) == (i) );
+                    CHECK( (*it++) == (T)(i) );
+                    CHECK( (*cit++) == (T)(i) );
                 }
 
                 for( size_t i(0); i<subarray.nElements(); ++i ) {
@@ -158,8 +158,8 @@ namespace testsuite {
                 
                 // prefix --
                 for( int i = nElements-1; i >= 0; --i ) {
-                    CHECK( (*--it) == (i) );
-                    CHECK( (*--cit) == (i) );
+                    CHECK( (*--it) == (T)(i) );
+                    CHECK( (*--cit) == (T)(i) );
                 }
                 for( size_t i(0); i<subarray.nElements(); ++i ) {
                     --sit;
@@ -172,8 +172,8 @@ namespace testsuite {
 
                 // prefix ++
                 for( size_t i(0); i < nElements; ++i ) {
-                    CHECK( (*it) == (i) );
-                    CHECK( (*cit) == (i) );
+                    CHECK( (*it) == (T)(i) );
+                    CHECK( (*cit) == (T)(i) );
                     ++it;
                     ++cit;
                 }
@@ -192,8 +192,8 @@ namespace testsuite {
                 for( int i = nElements-1; i >= 0; --i ) {
                     it--;
                     cit--;
-                    CHECK( (*it) == (i) );
-                    CHECK( (*cit) == (i) );
+                    CHECK( (*it) == (T)(i) );
+                    CHECK( (*cit) == (T)(i) );
                 }
                 for( size_t i(0); i<subarray.nElements(); ++i ) {
                     sit--;
@@ -212,7 +212,7 @@ namespace testsuite {
 
                 cnt = 0;
                 for( auto& value : array ) {
-                    CHECK( (value) == (++cnt) );
+                    CHECK( (value) == (T)(++cnt) );
                 }
 
             }
@@ -298,7 +298,7 @@ namespace testsuite {
                 for( unsigned int i = 0; i < nDims; ++i ) {
                     Array<T> subarray2 = subarray;
                     vector<int64_t> tmp = tmpV;
-                    CHECK( (subarray2.shift(i,100000)) == (dims[i]-tmp[i]-1) );        // can only shift to the edge
+                    CHECK( (subarray2.shift(i,100000)) == (int)(dims[i]-tmp[i]-1) );        // can only shift to the edge
                     tmp[i] = dims[i]-1;
                     CHECK( ((--subarray2.end()).pos()) == (array.pos(tmp).pos()) );
                 }
@@ -369,7 +369,7 @@ namespace testsuite {
             for( int i = 0; i < sizeZ; ++i ) {
                 for( int j = 0; j < sizeY; ++j ) {
                     for( int k = 0; k < sizeX; ++k ) {
-                        CHECK( (array( i, j, k )) == (sizeX*sizeY*i + j*sizeX + k + 1) );
+                        CHECK( (array( i, j, k )) == (T)(sizeX*sizeY*i + j*sizeX + k + 1) );
                     }
                 }
             }
@@ -787,7 +787,7 @@ namespace testsuite {
                 for( size_t i(0); i<4; ++i) {
                     for( size_t j(0); j<5; ++j) {
                         for( size_t k(0); k<6; ++k) {
-                            CHECK( (rawArray[i][j][k]) == (++cnt) );
+                            CHECK( (rawArray[i][j][k]) == (int)(++cnt) );
                         }
                     }
                 }
@@ -916,10 +916,10 @@ namespace testsuite {
 
         TEST_CASE( "Array sameSize() (total count) vs sameSizes() (per-dimension shape)", "[util]" ) {
 
-            Array<int> a(4,5);      // 20 elements, shape (4,5)
-            Array<int> b(5,4);      // 20 elements, shape (5,4) -- same count, different shape
-            Array<int> c(2,10);     // 20 elements, shape (2,10)
-            Array<int> d(4,6);      // 24 elements -- different count entirely
+            Array<int> a(4,5);      // 20 elements, shape (4,5).
+            Array<int> b(5,4);      // 20 elements, shape (5,4). Same count, different shape.
+            Array<int> c(2,10);     // 20 elements, shape (2,10).
+            Array<int> d(4,6);      // 24 elements, different count entirely.
 
             CHECK(  a.sameSize(b)  );
             CHECK(  a.sameSize(c)  );

@@ -4585,7 +4585,7 @@ namespace Catch {
 
         std::uint64_t m_state;
         // This part of the state determines which "stream" of the numbers
-        // is chosen -- we take it as a constant for Catch2, so we only
+        // is chosen. We take it as a constant for Catch2, so we only
         // need to deal with seeding the main state.
         // Picked by reading 8 bytes from `/dev/random` :-)
         static const std::uint64_t s_inc = (0x13ed0cc53f939476ULL << 1ULL) | 1ULL;
@@ -12920,7 +12920,7 @@ namespace Catch {
         // First notify reporter that bad things happened
         m_reporter->fatalErrorEncountered(message);
 
-        // Don't rebuild the result -- the stringification itself can cause more fatal errors
+        // Don't rebuild the result, the stringification itself can cause more fatal errors
         // Instead, fake a result data.
         AssertionResultData tempResult( ResultWas::FatalErrorCondition, { false } );
         tempResult.message = static_cast<std::string>(message);
@@ -14963,8 +14963,7 @@ namespace Catch {
                 auto delta = ticks - baseTicks;
                 sum += delta;
 
-                // If we have been calibrating for over 3 seconds -- the clock
-                // is terrible and we should move on.
+                // If we have been calibrating for over 3 seconds, the clock is terrible and we should move on.
                 // TBD: How to signal that the measured resolution is probably wrong?
                 if (ticks > startTime + 3 * nanosecondsInSecond) {
                     return sum / ( i + 1u );

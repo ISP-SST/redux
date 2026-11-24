@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <numeric>
+#include <random>
 
 using namespace redux::image;
 using namespace redux::util;
@@ -31,10 +32,12 @@ namespace testsuite {
             size_t ft_sizeX = nX/2+1;
             if( (flags&FULLCOMPLEX) ) {         // if full-complex
                 ft_sizeX = nX;
-                if( (flags&REORDER_FT) ) {      // if full-complex & re-ordered
+                if( (flags&REORDER_FT) ) {      // if full-complex & re-ordered, delta moves to the 2D center
                     nyquist_pos.y = nY/2;
                     nyquist_pos.x = nX/2;
                 }
+            } else if( flags&REORDER_FT ) {     // half-complex & re-ordered: only y is periodic/centered,
+                nyquist_pos.y = nY/2;           // x (packed, one-sided) is left untouched.
             }
 
             PointI inputSize( nY, nX );
@@ -100,10 +103,15 @@ namespace testsuite {
                 if( flags&NORMALIZE_FT ) {
                     exptectedValue = 1.0;
                 }
-                PointI expectedPos( 0, 0 );
-                if( (ft1.getFlags()&REORDER_FT) ) {      // if full-complex & re-ordered
+                // ft1's *effective* flags can differ from the requested `flags` (complex
+                // input forces FULLCOMPLEX regardless of what was asked for), so re-derive
+                // the expected delta position from ft1.getFlags() rather than trusting the
+                // top-of-function computation, which only knows the requested flags.
+                if( ft1.getFlags()&REORDER_FT ) {
                     nyquist_pos.y = nY/2;
-                    nyquist_pos.x = nX/2;
+                    if( ft1.getFlags()&FULLCOMPLEX ) {
+                        nyquist_pos.x = nX/2;
+                    }
                 }
                 tmpC( nyquist_pos.y, nyquist_pos.x ) = exptectedValue;
                 for( size_t y(0); y<nY; ++y) {
@@ -799,6 +807,242 @@ namespace testsuite {
 
             FourierTransform::reorder( expected.get(), nY, nX );        // test with center-flag
             checkAutocorrelate( fullFT, input, expected, true );
+
+        }
+
+        TEST_CASE( "OTF standard definition", "[image]" ) {
+
+            // SubImage::calcPFOTF/calcOTF build the OTF from a pupil function (PF) via
+            // FourierTransform::autocorrelate(PF), which computes IFFT(|FFT(PF)|^2) =
+            // IFFT(PSF). For a real PSF, IFFT(PSF) = conj(FFT(PSF))/N^2 = conj(OTF)/N^2,
+            // where OTF=FFT(PSF) is the textbook/standard definition.
+            // SubImage::OTF is deliberately stored as conj(S), not S (required by
+            // addPQ/metricChange/calcVogelWeight)
+            // This test checks both halves of that story, using an aberrated pupil.
+            // A symmetric/unaberrated PF can't distinguish a conjugate-convention bug.
+
+            const size_t N = 8;
+            const double cx = (N-1)/2.0, cy = (N-1)/2.0, radius = N/4.0;
+
+            Array<complex_t> PF( N, N );
+            PF.zero();
+            for( size_t y=0; y<N; ++y ) {
+                for( size_t x=0; x<N; ++x ) {
+                    double dx = x-cx, dy = y-cy;
+                    if( sqrt(dx*dx+dy*dy) <= radius ) {
+                        PF(y,x) = std::polar( 1.0, 0.3*dx );    // antisymmetric (tip-like) phase ramp
+                    }
+                }
+            }
+
+            // Textbook route: PSF = |FFT(PF)|^2 ;  OTF_standard = FFT(PSF)
+            FourierTransform pfFT( PF, FULLCOMPLEX );
+            Array<double> psf( N, N );
+            for( size_t y=0; y<N; ++y )
+                for( size_t x=0; x<N; ++x )
+                    psf(y,x) = std::norm( pfFT(y,x) );
+            FourierTransform otfStandardFT( psf, FULLCOMPLEX );
+            const double normConst = N*N;
+
+            // SubImage::calcOTF/calcPFOTF's actual method: autocorrelate(PF) directly.
+            // This SHOULD equal conj(standard OTF), not the standard OTF itself.
+            Array<complex_t> otfStored = PF.copy<complex_t>();
+            FourierTransform::autocorrelate( otfStored.get(), N, N, false );
+            {
+                double diffDirect(0), diffConj(0), scaleRef(0);
+                for( size_t y=0; y<N; ++y ) {
+                    for( size_t x=0; x<N; ++x ) {
+                        complex_t standard = otfStandardFT(y,x);
+                        diffDirect += norm( otfStored(y,x) - standard/normConst );
+                        diffConj   += norm( otfStored(y,x) - std::conj(standard)/normConst );
+                        scaleRef   += norm( standard/normConst );
+                    }
+                }
+                INFO( "stored OTF (autocorrelate(PF)): relative diff vs standard=" << (diffDirect/scaleRef)
+                      << "  vs conj(standard)=" << (diffConj/scaleRef) );
+                CHECK( diffConj < 1E-10*scaleRef );         // this is the required/intentional convention
+                CHECK( diffDirect > 1E-3*scaleRef );        // ...and it does NOT match textbook OTF directly
+            }
+
+            // The output-path fix, exactly as SubImage::addPSF/convolveImage apply it:
+            // conjugate a local COPY of the stored OTF before using it. That copy should
+            // now match the textbook OTF definition directly.
+            {
+                // wrap the already-computed data as a proper FourierTransform (no re-transform)
+                FourierTransform otfConj( N, N, FULLCOMPLEX );
+                std::copy( otfStored.get(), otfStored.get()+N*N, otfConj.get() );
+                otfConj.conj();
+                double diffDirect(0), scaleRef(0);
+                for( size_t y=0; y<N; ++y ) {
+                    for( size_t x=0; x<N; ++x ) {
+                        complex_t standard = otfStandardFT(y,x);
+                        diffDirect += norm( otfConj(y,x) - standard/normConst );
+                        scaleRef   += norm( standard/normConst );
+                    }
+                }
+                INFO( "conjugated local copy: relative diff vs standard OTF=FFT(PSF): " << (diffDirect/scaleRef) );
+                CHECK( diffDirect < 1E-10*scaleRef );
+            }
+
+        }
+
+        TEST_CASE( "FT point-reflection/double-forward identities", "[image]" ) {
+
+            // ift(X)[n] == ft(X)[-n]/N and ft(ft(f))[n] == N*f[-n], i.e. the two generic DFT
+            // identities that SubImage::calcVogelWeight's h_k-orientation depends on.
+
+            const size_t N = 16;
+            const size_t Ntot = N*N;
+            const double tol = 1E-9*Ntot;
+
+            FourierTransform ft( N, N, FULLCOMPLEX );
+
+            vector<complex_t> X(Ntot), ftX(Ntot), iftXNorm(Ntot), iftXUnnorm(Ntot), ftftX(Ntot);
+            std::mt19937 rng(42);
+            std::uniform_real_distribution<double> dist(-1.0,1.0);
+            for( auto& v: X ) v = complex_t( dist(rng), dist(rng) );
+
+            ft.ft( X.data(), ftX.data(), FULLCOMPLEX );
+
+            // round-trip: ift(ft(x)) == x  (NORMALIZE_FT divides by Ntot internally)
+            ft.ift( ftX.data(), iftXNorm.data(), FULLCOMPLEX|NORMALIZE_FT );
+            for( size_t i=0; i<Ntot; ++i ) {
+                CHECK( std::abs(iftXNorm[i]-X[i]) < tol );
+            }
+
+            // un-normalized ift(X)[n] == ft(X)[-n]   (compared without manually dividing --
+            // reuses ftX directly rather than re-deriving it)
+            ft.ift( X.data(), iftXUnnorm.data(), FULLCOMPLEX );    // no NORMALIZE_FT
+            for( size_t y=0; y<N; ++y ) {
+                size_t ry = (N-y)%N;
+                for( size_t x=0; x<N; ++x ) {
+                    size_t rx = (N-x)%N;
+                    CHECK( std::abs(iftXUnnorm[y*N+x] - ftX[ry*N+rx]) < tol );
+                }
+            }
+
+            // ft(ft(f))[n] == Ntot*f[-n]
+            ft.ft( ftX.data(), ftftX.data(), FULLCOMPLEX );
+            for( size_t y=0; y<N; ++y ) {
+                size_t ry = (N-y)%N;
+                for( size_t x=0; x<N; ++x ) {
+                    size_t rx = (N-x)%N;
+                    CHECK( std::abs(ftftX[y*N+x] - double(Ntot)*X[ry*N+rx]) < tol );
+                }
+            }
+
+        }
+
+
+        TEST_CASE( "FT one-arg ft()/ift() statefulness across flag combinations", "[image]" ) {
+
+            // FourierTransform's one-argument convenience ft()/ift() are not stateless,
+            // they use currentFlags/centered/normalized to decide what the *other* call
+            // (ift after ft, or vice versa) should do.
+            // These tests are for the expected behavior of the transforms based on the flags set.
+
+            const size_t N = 12;
+            const size_t Ntot = N*N;
+            const double tol = 1E-9*Ntot;
+
+            Array<double> input( N, N );
+            redux::math::gauss( input.get(), N, N, N/3, N/4, N/2+1, N/2-2 );    // asymmetric, no accidental symmetry
+
+            for( int fullComplex=0; fullComplex<2; ++fullComplex ) {
+                for( int doReorderFT=0; doReorderFT<2; ++doReorderFT ) {
+                    for( int doNormalize=0; doNormalize<2; ++doNormalize ) {
+                        for( int doReorderImg=0; doReorderImg<2; ++doReorderImg ) {
+
+                            int flags = (fullComplex   ? FULLCOMPLEX  : 0)
+                                      | (doReorderFT   ? REORDER_FT   : 0)
+                                      | (doNormalize   ? NORMALIZE_FT : 0)
+                                      | (doReorderImg  ? REORDER_IMG  : 0);
+
+                            INFO( "flags: fullComplex=" << fullComplex << " reorderFT=" << doReorderFT
+                                  << " normalize=" << doNormalize << " reorderImg=" << doReorderImg );
+
+                            FourierTransform ft( input, flags );
+                            CHECK( ft.isFullComplex() == (bool)fullComplex );
+                            CHECK( ft.isCentered() == (bool)doReorderFT );
+
+                            // one-arg ift() must always recover the original input exactly,
+                            // regardless of which flags the object was constructed with.
+                            Array<double> recovered( N, N );
+                            recovered.zero();
+                            ft.ift( recovered );
+                            for( size_t y=0; y<N; ++y ) {
+                                for( size_t x=0; x<N; ++x ) {
+                                    CHECK( abs(recovered(y,x)-input(y,x)) < tol );
+                                }
+                            }
+
+                            // ift() on half-complex data destroys its own input (FFTW's c2r
+                            // transform, see the note on ift()'s declaration).
+                            if( !fullComplex ) {
+                                ft = FourierTransform( input, flags );
+                            }
+
+                            // toggling center()/decenter() should keep the FT object consistent.
+                            // ift() should still recover the input after an explicit
+                            // center()/decenter() round-trip. Order depends on the starting
+                            // state: center() and decenter() are each no-ops if the object is
+                            // already in the target state, so e.g. center();decenter(); on an
+                            // already-centered object does NOT round-trip (center() is a
+                            // no-op, decenter() then performs a real, one-way toggle).
+                            bool wasCentered = ft.isCentered();
+                            if( wasCentered ) { ft.decenter(); ft.center(); }
+                            else              { ft.center(); ft.decenter(); }
+                            CHECK( ft.isCentered() == (bool)doReorderFT );
+                            recovered.zero();
+                            ft.ift( recovered );
+                            for( size_t y=0; y<N; ++y ) {
+                                for( size_t x=0; x<N; ++x ) {
+                                    CHECK( abs(recovered(y,x)-input(y,x)) < tol );
+                                }
+                            }
+
+                        }
+                    }
+                }
+            }
+
+        }
+
+
+        TEST_CASE( "FT Forward direction (asymmetric input)", "[image]" ) {
+
+            // Every existing FT test above (Forward/Reverse/autocorrelation/conjugate)
+            // uses a constant, delta, cosine-sum, or point-symmetric-cluster input.
+            // All of which are insensitive to a forward/inverse FFT sign swap.
+            // This test uses an asymmetric, non-trivial, input specifically so that ft()
+            // using exp(+2*pi*i...) instead of the standard exp(-2*pi*i...) WOULD be
+            // caught. Expected values independently computed via numpy.fft.fft2 (not
+            // redux code) on the same input.
+
+            const size_t N = 8;
+            Array<double> input( N, N );
+            input.zero();
+            input( 1, 2 ) = 5.0;
+            input( 3, 5 ) = 2.0;
+            input( 6, 1 ) = 1.0;
+
+            const complex_t expected[N][N] = {
+                {{8,0}, {-0.7071067812,-4.2928932188}, {-5,-3}, {0.7071067812,5.7071067812}, {2,0}, {0.7071067812,-5.7071067812}, {-5,3}, {-0.7071067812,4.2928932188}},
+                {{2.1213203436,-3.9497474683}, {-0.8284271247,-2.8284271247}, {-3.9497474683,4.9497474683}, {4.2426406871,0.8284271247}, {4.9497474683,-3.1213203436}, {-6.2426406871,-4.2426406871}, {-3.1213203436,2.1213203436}, {2.8284271247,6.2426406871}},
+                {{-1,-3}, {-7.1213203436,-0.7071067812}, {2,6}, {4.2928932188,2.1213203436}, {1,-7}, {-2.8786796564,0.7071067812}, {-2,4}, {5.7071067812,-2.1213203436}},
+                {{-2.1213203436,-5.9497474683}, {-4.2426406871,4.8284271247}, {1.1213203436,2.1213203436}, {4.8284271247,-2.8284271247}, {-4.9497474683,-1.1213203436}, {-2.8284271247,2.2426406871}, {5.9497474683,4.9497474683}, {2.2426406871,-4.2426406871}},
+                {{-6,0}, {2.1213203436,2.8786796564}, {5,1}, {-2.1213203436,-7.1213203436}, {-4,0}, {-2.1213203436,7.1213203436}, {5,-1}, {2.1213203436,-2.8786796564}},
+                {{-2.1213203436,5.9497474683}, {2.2426406871,4.2426406871}, {5.9497474683,-4.9497474683}, {-2.8284271247,-2.2426406871}, {-4.9497474683,1.1213203436}, {4.8284271247,2.8284271247}, {1.1213203436,-2.1213203436}, {-4.2426406871,-4.8284271247}},
+                {{-1,3}, {5.7071067812,2.1213203436}, {-2,-4}, {-2.8786796564,-0.7071067812}, {1,7}, {4.2928932188,-2.1213203436}, {2,-6}, {-7.1213203436,0.7071067812}},
+                {{2.1213203436,3.9497474683}, {2.8284271247,-6.2426406871}, {-3.1213203436,-2.1213203436}, {-6.2426406871,4.2426406871}, {4.9497474683,3.1213203436}, {4.2426406871,-0.8284271247}, {-3.9497474683,-4.9497474683}, {-0.8284271247,2.8284271247}}
+            };
+
+            FourierTransform fullFT( input, FULLCOMPLEX );
+            for( size_t y=0; y<N; ++y ) {
+                for( size_t x=0; x<N; ++x ) {
+                    CHECK( abs(fullFT(y,x) - expected[y][x]) < 1E-6 );
+                }
+            }
 
         }
 

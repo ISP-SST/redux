@@ -53,7 +53,7 @@ namespace testsuite {
 
             // next power of two
             for( uint8_t i( 0 ); i < 31; ++i ) {
-                CHECK( (nextPowerOfTwo( ( 1 << i ) + 1 )) == (( 1 << ( i + 1 ) )) );
+                CHECK( (nextPowerOfTwo( ( 1 << i ) + 1 )) == (uint32_t)(( 1 << ( i + 1 ) )) );
             }
 
             uint32_t mask( ( 1 << 16 ) - 1 );

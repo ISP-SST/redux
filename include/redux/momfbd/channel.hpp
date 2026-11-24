@@ -19,6 +19,8 @@
 #include <boost/property_tree/ptree.hpp>
 namespace bpt = boost::property_tree;
 
+namespace testsuite { namespace momfbd { struct TestRig; } }   // unit-test white-box access, see testsuite/momfbd/subimage.cpp
+
 
 namespace redux {
 
@@ -166,6 +168,7 @@ namespace redux {
             friend struct ModeSet;
             friend struct Solver;
             friend struct SubImage;
+            friend struct testsuite::momfbd::TestRig;
             
         };
 
