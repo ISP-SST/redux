@@ -150,6 +150,8 @@ namespace redux {
             redux::util::Array<double> phi_fixed;                           //!< The fixed aberrations for this channel (i.e. phase diversity)
             redux::util::Array<double> phi_channel;                         //!< The fixed part + tilt-corrections for this channel
             double otfNormalization;
+            double otfNormalizationInv;                                     //!< Precomputed 1/otfNormalization.
+            std::shared_ptr<double> scaledPupil;                            //!< Precomputed pupil*otfNormalization.
             /*****************************************************/
             
             uint16_t ID;

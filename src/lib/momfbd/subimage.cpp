@@ -384,7 +384,7 @@ void SubImage::calcVogelWeight( complex_t* pq, double* ps, double* qs ) {
     // hj[y,x] = (-1)^(y+x) * PF_fft[y,x] / otfNormalization
     // Reuses calcPFOTF's own forward FFT instead of redoing reorderInto(PF)+ift() here.
     {
-        const double invNorm = 1.0/channel.otfNormalization;
+        const double invNorm = channel.otfNormalizationInv;
         const complex_t* fftPtr = PF_fft.get();
         for( size_t y=0; y<otfSize; ++y ) {
             double rowSign = (y&1) ? -invNorm : invNorm;
@@ -601,15 +601,15 @@ template void SubImage::calcPhi( const float* a, double* phiPtr ) const;
 void SubImage::calcOTF(complex_t* otfPtr, const double* phiOffset, double scale) {
 
     const double* phiPtr = phi.get();
-    const double* pupilPtr = object.pupil->get();
-    
+    const double* scaledPupilPtr = channel.scaledPupil.get();
+
     for( const auto& seg : object.pupil->pupilInOTFSegments ) {
         for( size_t k=0; k<seg.length; ++k ) {
             size_t pi = seg.pupilStart+k, oi = seg.otfStart+k;
 #ifdef USE_LUT
-            otfPtr[oi] = getPolar( pupilPtr[pi]*channel.otfNormalization, phiPtr[pi]+scale*phiOffset[pi]);
+            otfPtr[oi] = getPolar( scaledPupilPtr[pi], phiPtr[pi]+scale*phiOffset[pi]);
 #else
-            otfPtr[oi] = polar(pupilPtr[pi]*channel.otfNormalization, phiPtr[pi]+scale*phiOffset[pi]);
+            otfPtr[oi] = polar(scaledPupilPtr[pi], phiPtr[pi]+scale*phiOffset[pi]);
 #endif
         }
     }
@@ -623,15 +623,15 @@ void SubImage::calcOTF( complex_t* otfPtr, const double* phiPtr ) const {
 
     std::fill_n( otfPtr, otfSize2, complex_t(0) );
 
-    const double* pupilPtr = object.pupil->get();
+    const double* scaledPupilPtr = channel.scaledPupil.get();
 
     for( const auto& seg : object.pupil->pupilInOTFSegments ) {
         for( size_t k=0; k<seg.length; ++k ) {
             size_t pi = seg.pupilStart+k, oi = seg.otfStart+k;
 #ifdef USE_LUT
-            otfPtr[oi] = getPolar( pupilPtr[pi]*channel.otfNormalization, phiPtr[pi]);
+            otfPtr[oi] = getPolar( scaledPupilPtr[pi], phiPtr[pi]);
 #else
-            otfPtr[oi] = polar(pupilPtr[pi]*channel.otfNormalization, phiPtr[pi]);
+            otfPtr[oi] = polar(scaledPupilPtr[pi], phiPtr[pi]);
 #endif
         }
     }

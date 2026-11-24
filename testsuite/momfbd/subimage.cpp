@@ -81,6 +81,9 @@ namespace testsuite {
 
                     chanW = obj->addChannel();
                     chanW->otfNormalization = 1.0;
+                    chanW->otfNormalizationInv = 1.0;
+                    chanW->scaledPupil = rdx_get_shared<double>(pupilPixels*pupilPixels);
+                    std::copy_n( obj->pupil->get(), pupilPixels*pupilPixels, chanW->scaledPupil.get() );
                     chanW->phi_channel.resize( pupilPixels, pupilPixels );
                     chanW->phi_channel.zero();
                     w = makeSubImage( *chanW );
@@ -88,6 +91,9 @@ namespace testsuite {
                     if( diversityWaves != 0.0 ) {
                         chanD = obj->addChannel();
                         chanD->otfNormalization = 1.0;
+                        chanD->otfNormalizationInv = 1.0;
+                        chanD->scaledPupil = rdx_get_shared<double>(pupilPixels*pupilPixels);
+                        std::copy_n( obj->pupil->get(), pupilPixels*pupilPixels, chanD->scaledPupil.get() );
                         chanD->phi_channel.resize( pupilPixels, pupilPixels );
                         vector<double> defocus( pupilPixels*pupilPixels );
                         Zernike::getZernike( defocus.data(), pupilPixels, pupilRadius, 0, 4u, 0 );   // Noll 4 = defocus

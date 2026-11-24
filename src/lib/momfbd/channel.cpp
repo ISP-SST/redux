@@ -44,7 +44,7 @@ using namespace redux;
 using namespace std;
 
 
-Channel::Channel (Object& o, MomfbdJob& j, uint16_t id) : otfNormalization(0), ID (id),
+Channel::Channel (Object& o, MomfbdJob& j, uint16_t id) : otfNormalization(0), otfNormalizationInv(0), ID (id),
     flipX(false), flipY(false), nTotalFrames(0), myObject(o), myJob(j), logger(j.logger) {
 
 }
@@ -1018,6 +1018,16 @@ void Channel::initPatch (ChannelData& cd) {
             otfMax = max(otfMax,abs(otfPtr[i]));
         }
         otfNormalization = 1.0/sqrt(otfMax);
+    }
+    otfNormalizationInv = 1.0/otfNormalization;
+
+    // Precompute pupil*otfNormalization once per patch, used by SubImage::calcOTF().
+    {
+        size_t nPix = (size_t)myObject.pupilPixels*myObject.pupilPixels;
+        scaledPupil = redux::util::rdx_get_shared<double>(nPix);
+        const double* pupilPtr = myObject.pupil->get();
+        double* sPtr = scaledPupil.get();
+        for( size_t i=0; i<nPix; ++i ) sPtr[i] = pupilPtr[i]*otfNormalization;
     }
 }
 
