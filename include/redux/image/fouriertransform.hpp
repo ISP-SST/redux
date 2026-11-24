@@ -105,7 +105,7 @@ namespace redux {
                     std::swap( ftPtr, tmpPtr );
                     wrap();
                 } else {
-                    //  TODO: implement reorderHalf
+                    reorderHalf();
                 }
             }
             template <typename T, typename U>
@@ -117,7 +117,7 @@ namespace redux {
                     throw std::logic_error("FourierTransform::reorderInto: nullptr   (in=" +
                         redux::util::hexString(inSmall) + "  out=" + redux::util::hexString(outBig) + ")" );
                 }
-                
+
                 if( inSmall == reinterpret_cast<T*>(outBig) ) {
                     throw std::logic_error("FourierTransform::reorderInto can not have the same in/out pointers, it will mangle data!");
                 }
@@ -180,10 +180,29 @@ namespace redux {
             }
 
 
-            void reorderHalf( void ) {
-                // TODO
+            // Half-complex data only carries periodic content along y. x holds frequencies [0,Nx/2]
+            // with no wrap-around counterpart to rearrange, so "centering" it is an fftshift of the row-blocks only.
+            // inSizeX here is the already-packed row length (Nx/2+1), not the original real-space width.
+            template <typename T, typename U>
+            static void reorderHalfInto( const T* __restrict__ in, size_t inSizeY, size_t inSizeX, U* __restrict__ out ) {
+                const size_t N = inSizeY*inSizeX;
+                const size_t blockA = (inSizeY/2 + inSizeY%2)*inSizeX;    // rows [0,blockA) <-> rows [blockA,N)
+                std::copy_n( in, blockA, out+(N-blockA) );
+                std::copy_n( in+blockA, N-blockA, out );
             }
-            
+            template <typename T>
+            static void reorderHalf( T* __restrict__ in, size_t inSizeY, size_t inSizeX ) {
+                const size_t N(inSizeX*inSizeY);
+                std::unique_ptr<T[]> buf( new T[N] );
+                reorderHalfInto( in, inSizeY, inSizeX, buf.get() );
+                std::copy_n( buf.get(), N, in );
+            }
+            void reorderHalf( void ) {
+                reorderHalfInto( ftPtr, ftSize.y, ftSize.x, tmpPtr );
+                std::swap( ftPtr, tmpPtr );
+                wrap();
+            }
+
             FourierTransform reordered (void) const;
             
             
@@ -213,6 +232,9 @@ namespace redux {
                 centered = currentFlags&REORDER_FT;
                 normalized = currentFlags&NORMALIZE_FT;
             }
+            // NOTE: for half-complex data, ift() uses FFTW's c2r transform, which destroys the
+            // input array, even out-of-place. That input is this object's internal spectrum (ftPtr)
+            // for the one-arg overload, or the explicit `in` buffer for the two-arg overload.
             template <typename T> int ift( const complex_t* in, T* out, int flags=0 ) const;
             template <typename T> void ift( T* __restrict__ out, int flags=0 ) const {
                 flags |= currentFlags;
@@ -256,7 +278,11 @@ namespace redux {
                 if( center && !centered ) {
                     double* tmpP = reinterpret_cast<double*>( const_cast<complex_t*>(tmpPtr) );
                     norm( ftPtr, tmpP, ftPixels );
-                    reorderInto( tmpP, ftSize.y, ftSize.x, out );
+                    if( currentFlags&FULLCOMPLEX ) {
+                        reorderInto( tmpP, ftSize.y, ftSize.x, out );
+                    } else {
+                        reorderHalfInto( tmpP, ftSize.y, ftSize.x, out );
+                    }
                 } else {
                     norm( ftPtr, out, ftPixels );
                 }
@@ -317,7 +343,13 @@ namespace redux {
                 ft( in, tmpPtr2, flags );
                 std::transform( tmpPtr2, tmpPtr2+ftPixels, ftPtr, tmpPtr2, std::multiplies<complex_t>() );
                 if( centered ) {
-                    reorderInto( tmpPtr2, inputSize.y, inputSize.x, tmpPtr );
+                    // de-center the product before if. FFTW's backward plan expects "corner data".
+                    // Half-complex buffers need the half-aware reorder, not the generic full quadrant-swap.
+                    if( currentFlags&FULLCOMPLEX ) {
+                        reorderInto( tmpPtr2, inputSize.y, inputSize.x, tmpPtr );
+                    } else {
+                        reorderHalfInto( tmpPtr2, ftSize.y, ftSize.x, tmpPtr );
+                    }
                     std::swap( tmpPtr, tmpPtr2 ); // swap the temps, because ift will use tmpPtr internally
                 }
                 ift( tmpPtr2, out, iflags );
@@ -351,10 +383,14 @@ namespace redux {
                 if( centered ) flags |= REORDER_FT;
                 if( !normalized ) flags |= NORMALIZE_FT;
                 ft( in, tmpPtr2, flags );
-                std::transform( tmpPtr2, tmpPtr2+ftPixels, ftPtr, tmpPtr2, 
+                std::transform( tmpPtr2, tmpPtr2+ftPixels, ftPtr, tmpPtr2,
                                 [](const complex_t& a, const complex_t& b) { return b*std::conj(a); } );
                 if( centered ) {
-                    reorderInto( tmpPtr2, inputSize.y, inputSize.x, tmpPtr );
+                    if( currentFlags&FULLCOMPLEX ) {
+                        reorderInto( tmpPtr2, inputSize.y, inputSize.x, tmpPtr );
+                    } else {
+                        reorderHalfInto( tmpPtr2, ftSize.y, ftSize.x, tmpPtr );
+                    }
                     std::swap( tmpPtr, tmpPtr2 ); // swap the temps, because ift will use tmpPtr internally
                 }
                 ift( tmpPtr2, out, iflags );

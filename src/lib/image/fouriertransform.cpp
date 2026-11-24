@@ -189,7 +189,6 @@ namespace redux {
         int FourierTransform::ft( const T* __restrict__ in, complex_t* __restrict__ out, int flags ) const {
             size_t N = inputSize.y * inputSize.x;
             if( !(flags&FULLCOMPLEX) ) {
-                flags &= ~REORDER_FT;     // halfComplex can't be reordered....yet.
                 N = inputSize.y * (inputSize.x/2+1);
                 double* __restrict__ tmpPtrD = reinterpret_cast<double*>(tmpPtr);
                 if( flags&REORDER_IMG ) {
@@ -198,6 +197,7 @@ namespace redux {
                     std::copy_n( in, inPixels, tmpPtrD );
                 }
                 fftw_execute_dft_r2c( plan_half->forward_plan, tmpPtrD, reinterpret_cast<fftw_complex*>(out) );
+                if( flags&REORDER_FT ) reorderHalf( out, inputSize.y, inputSize.x/2+1 );
             } else {
                 complex_t* __restrict__ tmpPtrC = tmpPtr;
                 if( flags&REORDER_IMG ) {
@@ -214,7 +214,6 @@ namespace redux {
         template <> int FourierTransform::ft( const double* __restrict__ in, complex_t* __restrict__ out, int flags ) const {
             size_t N = inputSize.y * inputSize.x;
             if( !(flags&FULLCOMPLEX) ) {
-                flags &= ~REORDER_FT;     // halfComplex can't be reordered....yet.
                 N = inputSize.y * (inputSize.x/2+1);
                 double* __restrict__ tmpPtrD = reinterpret_cast<double*>(tmpPtr);
                 if( flags&REORDER_IMG ) {
@@ -223,6 +222,7 @@ namespace redux {
                     tmpPtrD = const_cast<double*>(in);
                 }
                 fftw_execute_dft_r2c( plan_half->forward_plan, tmpPtrD, reinterpret_cast<fftw_complex*>(out) );
+                if( flags&REORDER_FT ) reorderHalf( out, inputSize.y, inputSize.x/2+1 );
             } else {
                 complex_t* tmpPtrC = tmpPtr;
                 if( flags&REORDER_IMG ) {
@@ -254,7 +254,12 @@ namespace redux {
             complex_t* inPtr = const_cast<complex_t*>(in);        // cast away the const, since FFTW needs non-const arrays.
             if( !(flags&FULLCOMPLEX) ) {
                 double* tmpPtrD = reinterpret_cast<double*>(tmpPtr);
-                fftw_execute_dft_c2r( plan_half->backward_plan, reinterpret_cast<fftw_complex*>(inPtr), tmpPtrD );
+                complex_t* thisFtPtr = inPtr;
+                if( flags&REORDER_FT ) {
+                    reorderHalfInto( in, inputSize.y, inputSize.x/2+1, tmpPtr2 );
+                    thisFtPtr = tmpPtr2;
+                }
+                fftw_execute_dft_c2r( plan_half->backward_plan, reinterpret_cast<fftw_complex*>(thisFtPtr), tmpPtrD );
                 std::copy_n( tmpPtrD, inPixels, out );
             } else {
                 complex_t* thisFtPtr = inPtr;
@@ -274,7 +279,12 @@ namespace redux {
         template <> int FourierTransform::ift( const complex_t* in, double* out, int flags ) const {
             complex_t* inPtr = const_cast<complex_t*>(in);        // cast away the const, since FFTW needs non-const arrays.
             if( !(flags&FULLCOMPLEX) ) {
-                fftw_execute_dft_c2r( plan_half->backward_plan, reinterpret_cast<fftw_complex*>(inPtr), out );
+                complex_t* thisFtPtr = inPtr;
+                if( flags&REORDER_FT ) {
+                    reorderHalfInto( in, inputSize.y, inputSize.x/2+1, tmpPtr2 );
+                    thisFtPtr = tmpPtr2;
+                }
+                fftw_execute_dft_c2r( plan_half->backward_plan, reinterpret_cast<fftw_complex*>(thisFtPtr), out );
             } else {
                 complex_t* thisFtPtr = inPtr;
                 if( flags&REORDER_FT ) {    // N.B. ift uses both tmpData & tmpData2 if FULLCOMPLEX && REORDER_FT !!
@@ -294,7 +304,12 @@ namespace redux {
             complex_t* inPtr = const_cast<complex_t*>(in);        // cast away the const, since FFTW needs non-const arrays.
             if( !(flags&FULLCOMPLEX) ) {
                 double* tmpPtrD = reinterpret_cast<double*>(tmpPtr);
-                fftw_execute_dft_c2r( plan_half->backward_plan, reinterpret_cast<fftw_complex*>(inPtr), tmpPtrD );
+                complex_t* thisFtPtr = inPtr;
+                if( flags&REORDER_FT ) {
+                    reorderHalfInto( in, inputSize.y, inputSize.x/2+1, tmpPtr2 );
+                    thisFtPtr = tmpPtr2;
+                }
+                fftw_execute_dft_c2r( plan_half->backward_plan, reinterpret_cast<fftw_complex*>(thisFtPtr), tmpPtrD );
                 std::copy_n( tmpPtrD, inPixels, out );
             } else {
                 complex_t* thisFtPtr = inPtr;
